@@ -1,6 +1,6 @@
 name = "udev-wait-drm"
 description = "Wait for a DRM device to appear"
-start_mode = "notify"
+start_mode = "done"
 
 [service]
 command = "/sbin/udev --wait-for-device SUBSYSTEM=drm"

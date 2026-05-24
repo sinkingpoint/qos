@@ -30,11 +30,24 @@ impl Cell {
 
 pub struct TerminalState {
 	decoder: UTF8Decoder,
+
+	// The position, in cells, of the cursor relative to the top of the contents.
 	cursor_position: (usize, usize),
+
+	// The time indicating the last time a key was pressed, used to debounce
+	// the terminal blink.
 	last_key_press_time: Option<std::time::Instant>,
+
+	// The start of an escape sequence that has just been pressed, if they have.
 	partial_escape: Option<Vec<u8>>,
+
+	// The contents of the terminal display, as a Vec of rows of cells.
 	contents: Vec<Vec<Cell>>,
+
+	// The row that is currently displayed at the top of the display, relative to the top of the contents.
 	scroll_position: usize,
+
+	// The dimensions of the terminal screen, in cells.
 	dimensions: (usize, usize),
 	current_fg_color: u32,
 	current_bg_color: u32,
@@ -182,7 +195,7 @@ impl TerminalState {
 	}
 
 	fn push_char(&mut self, ch: char) {
-		self.contents[self.cursor_position.1 + self.scroll_position][self.cursor_position.0] = Cell {
+		self.contents[self.cursor_position.1][self.cursor_position.0] = Cell {
 			ch,
 			fg_color: self.current_fg_color,
 			bg_color: self.current_bg_color,
@@ -223,6 +236,13 @@ impl ScrollTarget for Terminal {
 			glyph_size.0 * state.contents[0].len() as i32,
 			glyph_size.1 * state.contents.len() as i32,
 		)
+	}
+
+	fn handle_scroll(&mut self, scroll_position: f32) {
+		let mut state = self.state.lock().unwrap();
+		// We need to choose the row from 0 to (total rows - height in rows) to display at the top.
+		let end = state.contents.len() - state.dimensions.1;
+		state.scroll_position = (end as f32 * scroll_position) as usize;
 	}
 }
 

@@ -1,6 +1,8 @@
 use std::cmp;
 
-use crate::{AppEvent, Widget};
+use crate::{AppEvent, Widget, geometry::Rect, geometry::translate_event};
+
+const SCROLLBAR_WIDTH: i32 = 10;
 
 pub enum ScrollBarEvent {
 	ScrolledTo(f32), // Scroll position as a fraction between 0.0 and 1.0
@@ -13,8 +15,8 @@ pub struct Scrollbar {
 	pub start_drag_y: Option<i32>,
 }
 
-impl Scrollbar {
-	pub fn new() -> Self {
+impl Default for Scrollbar {
+	fn default() -> Self {
 		Self {
 			thumb_height: 0,
 			height: 0,
@@ -22,10 +24,26 @@ impl Scrollbar {
 			start_drag_y: None,
 		}
 	}
+}
+
+impl Scrollbar {
+	pub fn new() -> Self {
+		Self::default()
+	}
 
 	pub fn recalculate_thumb_size(&mut self, container_height: u32) {
-		// Container_height is the large one, self.height is the visible height
-		self.thumb_height = ((self.height as f64 / container_height as f64) * self.height as f64) as i32;
+		// container_height is the large one, self.height is the visible height
+		// visible_height_to_total_height_ratio calculates how big the total size is relative to the visible size
+		// e.g. if the total display is 300px, but we can only display 100px, this is 0.333...
+		let visible_height_to_total_height_ratio = self.height as f64 / container_height as f64;
+
+		// normalised_height then becomes how big the thumb is relative to the visible size, e.g. it's
+		// 33% of the visible size when the total size to be displayed is 3x as big as what can be.
+		let normalised_height = visible_height_to_total_height_ratio * self.height as f64;
+
+		// And then clamp it to the total size of the visible container, so we don't get into weird situations
+		// when there is nothing to scroll.
+		self.thumb_height = (normalised_height as i32).clamp(0, self.height);
 	}
 }
 
@@ -33,32 +51,38 @@ impl Widget for Scrollbar {
 	type Event = ScrollBarEvent;
 
 	fn handle_event(&mut self, event: &crate::AppEvent) -> Vec<Self::Event> {
-		let target_bounds = (
+		let target_bounds = Rect::new(
 			0,
 			((self.height - self.thumb_height) as f32 * self.scroll_position) as i32,
-			20,
+			SCROLLBAR_WIDTH,
 			self.thumb_height,
 		);
+
 		match event {
 			AppEvent::Resize { height, .. } => {
 				self.height = *height;
 			}
 			AppEvent::PointerButton {
 				x, y, button, pressed, ..
-			} if *button == 0
-				&& *pressed && *x >= target_bounds.0
-				&& *x <= target_bounds.0 + target_bounds.2
-				&& *y >= target_bounds.1
-				&& *y <= target_bounds.1 + target_bounds.3 =>
-			{
+			} if *button == 0x110 && *pressed && target_bounds.contains(*x, *y) => {
 				self.start_drag_y = Some(*y);
 				return vec![ScrollBarEvent::ScrolledTo(self.scroll_position)];
 			}
+			AppEvent::PointerButton { button, pressed, .. } if *button == 0x110 && !*pressed => {
+				self.start_drag_y = None;
+			}
 			AppEvent::PointerMotion { x, y } if let Some(start_y) = self.start_drag_y => {
+				if self.height <= self.thumb_height {
+					// There's nothing to scroll.
+					return vec![];
+				}
+
 				let delta_y = *y - start_y;
 				self.start_drag_y = Some(*y);
-				let new_scroll_position =
-					(self.scroll_position + delta_y as f32 / (self.height - self.thumb_height) as f32).clamp(0.0, 1.0);
+				let normalized_delta_y = delta_y as f32 / (self.height - self.thumb_height) as f32;
+				let new_scroll_position = (self.scroll_position + normalized_delta_y).clamp(0.0, 1.0);
+
+				// If we actually moved, then emit an event.
 				if (new_scroll_position - self.scroll_position).abs() > f32::EPSILON {
 					self.scroll_position = new_scroll_position;
 					return vec![ScrollBarEvent::ScrolledTo(self.scroll_position)];
@@ -71,20 +95,24 @@ impl Widget for Scrollbar {
 
 	fn render(&mut self, canvas: &mut crate::canvas::Canvas) {
 		// Render the scrollbar background
-		canvas.fill_rect(0, 0, 20, self.height, 0xFFCCCCCC);
+		canvas.fill_rect(0, 0, SCROLLBAR_WIDTH, self.height, 0xFF00FF00);
 		let thumb_y = ((self.height - self.thumb_height) as f32 * self.scroll_position) as i32;
-		if self.thumb_height > 0 && self.thumb_height < self.height {
-			canvas.fill_rect(0, thumb_y, 20, self.thumb_height, 0xFF888888);
+		if self.thumb_height > 0 && self.thumb_height <= self.height {
+			canvas.fill_rect(0, thumb_y, SCROLLBAR_WIDTH, self.thumb_height, 0xFFFF0000);
 		}
 	}
 
 	fn size_hint(&self) -> (i32, i32) {
-		(20, self.height)
+		(SCROLLBAR_WIDTH, self.height)
 	}
 }
 
 pub trait ScrollTarget {
+	// Returns the total size, in pixels, of the underlying target.
 	fn total_size(&self) -> (i32, i32);
+
+	// Handles a scroll event, where scroll_position is 0 -> 1.
+	fn handle_scroll(&mut self, scroll_position: f32);
 }
 
 pub struct ScrollView<W: Widget + ScrollTarget + 'static> {
@@ -113,17 +141,25 @@ impl<W: Widget + ScrollTarget + 'static> Widget for ScrollView<W> {
 			self.height = *height;
 		}
 
-		self.scrollbar.handle_event(event);
+		let events = self
+			.scrollbar
+			.handle_event(&translate_event(event, self.width - SCROLLBAR_WIDTH, 0));
+		for event in events {
+			let ScrollBarEvent::ScrolledTo(scroll_position) = event;
+			self.widget.handle_scroll(scroll_position);
+		}
+
 		self.widget.handle_event(event)
 	}
 
 	fn render(&mut self, canvas: &mut crate::Canvas) {
 		let (_, total_height) = self.widget.total_size();
 		self.scrollbar.recalculate_thumb_size(total_height as u32);
-		self.widget.render(&mut canvas.sub(0, 0, self.width - 20, self.height));
+		self.widget
+			.render(&mut canvas.sub(0, 0, self.width - SCROLLBAR_WIDTH, self.height));
 
 		self.scrollbar
-			.render(&mut canvas.sub(self.width - 20, 0, 20, self.height));
+			.render(&mut canvas.sub(self.width - SCROLLBAR_WIDTH, 0, SCROLLBAR_WIDTH, self.height));
 	}
 
 	fn size_hint(&self) -> (i32, i32) {

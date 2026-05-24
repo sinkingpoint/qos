@@ -325,20 +325,23 @@ impl ServiceManager {
 	async fn start(&self, mut service: Service) {
 		info!(self.logger, "starting service"; "service" => service.to_string());
 		let start_future = async move {
-			if service.start().is_err() {
-				// service.state = ServiceState::Error(e.to_string());
-				return;
-			}
-
-			let pid = match service.state {
-				ServiceState::Started(pid) => pid,
-				_ => return,
-			};
-
+			let pid;
 			let start_mode = service.start_mode;
 
 			{
+				// Hold the services lock across the fork so that the child can't notify us (via the control socket)
+				// or be reaped before it's registered in the services list.
 				let mut services = self.services.lock().await;
+				if service.start().is_err() {
+					// service.state = ServiceState::Error(e.to_string());
+					return;
+				}
+
+				pid = match service.state {
+					ServiceState::Started(pid) => pid,
+					_ => return,
+				};
+
 				services.push(service);
 			}
 
@@ -377,10 +380,21 @@ impl ServiceManager {
 			service.state = ServiceState::Running(pid);
 			start_sweep = Some(service.clone());
 		} else {
-			warn!(
-				self.logger,
-				"PID {} is being marked as running, but is not managed by this version of qinit", pid
-			);
+			// Read /proc/<pid>/cmdline so we can log the command that was executed
+			if let Ok(cmdline) = std::fs::read(format!("/proc/{}/cmdline", pid)) {
+				let cmdline = String::from_utf8_lossy(&cmdline);
+				info!(
+					self.logger,
+					"PID {} is being marked as running: {}",
+					pid,
+					cmdline.trim()
+				);
+			} else {
+				warn!(
+					self.logger,
+					"PID {} is being marked as running, but is not managed by this version of qinit", pid
+				);
+			}
 		}
 
 		drop(services);

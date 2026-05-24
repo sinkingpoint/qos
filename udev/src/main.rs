@@ -131,7 +131,7 @@ async fn wait_for_device(logger: &slog::Logger, topic: &str, condition: &str) ->
 		if let Ok(line) = String::from_utf8(line) {
 			if let Ok(event) = serde_json::from_str::<HashMap<String, String>>(&line) {
 				if event.get(key).map(|v| v == value).unwrap_or(false) {
-					mark_running().expect("failed to mark udev-wait as running");
+					// udev-wait services use `start_mode = "done"`: exiting successfully is the readiness signal.
 					return ExitCode::SUCCESS;
 				}
 			}

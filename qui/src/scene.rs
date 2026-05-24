@@ -3,6 +3,7 @@ use std::{any::Any, marker::PhantomData};
 use crate::{
 	AppEvent,
 	canvas::Canvas,
+	geometry::{Rect, translate_event},
 	widgets::{AnyWidget, Widget},
 };
 
@@ -66,7 +67,7 @@ impl Scene {
 
 	pub fn handle_event(&mut self, event: &AppEvent) {
 		for (i, container) in self.widgets.iter_mut().enumerate() {
-			let translated = translate_event(event, &container.boundary);
+			let translated = translate_event(event, container.boundary.x, container.boundary.y);
 			match &translated {
 				AppEvent::PointerMotion { x, y } | AppEvent::PointerButton { x, y, .. }
 					if (*x < 0 || *x >= container.boundary.width || *y < 0 || *y >= container.boundary.height) =>
@@ -115,35 +116,4 @@ impl Widget for Scene {
 	fn size_hint(&self) -> (i32, i32) {
 		(self.width, self.height)
 	}
-}
-
-fn translate_event(event: &AppEvent, rect: &Rect) -> AppEvent {
-	match event {
-		AppEvent::PointerMotion { x, y } => AppEvent::PointerMotion {
-			x: x - rect.x,
-			y: y - rect.y,
-		},
-		AppEvent::PointerButton {
-			x,
-			y,
-			button,
-			pressed,
-			serial,
-		} => AppEvent::PointerButton {
-			x: x - rect.x,
-			y: y - rect.y,
-			button: *button,
-			pressed: *pressed,
-			serial: *serial,
-		},
-		other => other.clone(),
-	}
-}
-
-#[derive(Debug)]
-struct Rect {
-	x: i32,
-	y: i32,
-	width: i32,
-	height: i32,
 }

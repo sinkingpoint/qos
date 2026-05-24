@@ -3,12 +3,14 @@ mod buffer;
 mod canvas;
 mod context;
 pub mod font;
+mod geometry;
 mod keyboard;
 mod layer_surface;
 mod scene;
 mod widgets;
 mod window;
 mod xkb;
+
 pub use app::App;
 pub use canvas::Canvas;
 pub use context::WaylandContext;
