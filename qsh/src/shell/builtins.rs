@@ -1,6 +1,7 @@
 use common::io::IOTriple;
 use escapes::{ANSIEscapeSequence, CursorPosition, EraseInDisplay};
-use std::io::Write;
+use nix::sys::termios::tcsetattr;
+use std::io::{stdin, Write};
 
 use crate::process::WaitError;
 
@@ -52,7 +53,12 @@ impl Builtin for Cd {
 pub struct Exit;
 
 impl Builtin for Exit {
-	fn run(&self, _args: &[String], _triple: IOTriple, _shell: &Shell) -> Result<i32, WaitError> {
+	fn run(&self, _args: &[String], _triple: IOTriple, shell: &Shell) -> Result<i32, WaitError> {
+		if let Some(attrs) = &shell.terminal_settings {
+			if let Err(e) = tcsetattr(stdin(), nix::sys::termios::SetArg::TCSANOW, attrs) {
+				eprintln!("Error restoring terminal attributes: {}", e);
+			}
+		}
 		std::process::exit(0);
 	}
 }

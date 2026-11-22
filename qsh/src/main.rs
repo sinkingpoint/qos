@@ -48,6 +48,8 @@ fn main() {
 		}
 	};
 
+	let old_attrs = attrs.clone();
+
 	// Disable "Canonical mode" and "Echo".
 	// Canonical mode means that the terminal will buffer input until a newline is received, this allows us to read input one char at a time.
 	// Echo means that the terminal will print input back to the user, this allows us to read input without the user seeing it.
@@ -58,7 +60,7 @@ fn main() {
 		return;
 	}
 
-	let mut shell = Shell::new();
+	let mut shell = Shell::new(Some(old_attrs));
 	shell.run();
 }
 

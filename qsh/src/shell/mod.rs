@@ -1,6 +1,7 @@
 mod builtins;
 
 use common::io::IOTriple;
+use nix::sys::termios::Termios;
 use std::{collections::HashMap, io::Write};
 use thiserror::Error;
 
@@ -17,6 +18,7 @@ use crate::{
 pub struct Shell {
 	environment: HashMap<String, String>,
 	pub triple: IOTriple,
+	pub terminal_settings: Option<Termios>,
 
 	builtins: HashMap<String, Box<dyn builtins::Builtin>>,
 }
@@ -27,10 +29,11 @@ enum Executable {
 }
 
 impl Shell {
-	pub fn new() -> Self {
+	pub fn new(terminal_settings: Option<Termios>) -> Self {
 		Shell {
 			environment: default_environment_vars(),
 			triple: IOTriple::default(),
+			terminal_settings,
 			builtins: default_builtins(),
 		}
 	}
@@ -206,7 +209,7 @@ mod tests {
 
 	#[test]
 	fn test_shell_concrete_expression() {
-		let mut shell = Shell::new();
+		let mut shell = Shell::new(None);
 		assert_eq!(
 			shell.concrete_arguments(&parser::try_parse("echo hello world").unwrap().unwrap()),
 			vec!["echo", "hello", "world"]
