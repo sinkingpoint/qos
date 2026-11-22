@@ -161,7 +161,7 @@ impl<R: Read, W: Write> Buffer<R, W> {
 			self.move_cursor(-(self.position as isize));
 			self.buffer = self.history[self.history_position].clone();
 			self.position = self.buffer.len();
-			write!(self.writer, "{}{}", EraseInLine(0), &self.buffer).expect("Failed to write to stdout");
+			write!(self.writer, "{}{}", EraseInLine(0), self.buffer).expect("Failed to write to stdout");
 		}
 	}
 

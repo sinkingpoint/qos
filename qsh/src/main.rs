@@ -10,7 +10,10 @@ use std::{
 
 use common::obs::assemble_logger;
 use nix::{
-	sys::termios::{tcgetattr, tcsetattr, LocalFlags, SetArg},
+	sys::{
+		signal::{signal, SigHandler},
+		termios::{tcgetattr, tcsetattr, LocalFlags, SetArg},
+	},
 	unistd,
 };
 
@@ -24,6 +27,17 @@ fn main() {
 	if !isatty(&reader) {
 		error!(logger, "stdin is not a tty");
 		return;
+	}
+
+	// We're an interactive job-control shell, so ignore the signals that the terminal would otherwise use to
+	// interrupt or stop us. In particular, SIGTTOU must be ignored so that we can take the terminal back with
+	// `tcsetpgrp` while we're in the background. Children reset these to their defaults before `exec`.
+	for sig in process::JOB_CONTROL_SIGNALS {
+		// Safety: we're installing SIG_IGN, not a custom handler, so there are no async-signal-safety concerns.
+		if let Err(e) = unsafe { signal(sig, SigHandler::SigIgn) } {
+			error!(logger, "Error ignoring {}: {}", sig, e);
+			return;
+		}
 	}
 
 	let mut attrs = match tcgetattr(&reader) {

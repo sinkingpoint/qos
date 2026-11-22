@@ -2,9 +2,24 @@ use std::{ffi::CString, io};
 
 use nix::{
 	errno::Errno,
-	sys::wait::{waitid, Id, WaitPidFlag, WaitStatus},
-	unistd::{close, dup2, execvp, fork, setpgid, ForkResult, Pid},
+	sys::{
+		signal::{signal, SigHandler, Signal},
+		wait::{waitid, Id, WaitPidFlag, WaitStatus},
+	},
+	unistd::{close, dup2, execvp, fork, getpgrp, getpid, setpgid, tcsetpgrp, ForkResult, Pid},
 };
+
+/// Signals that the shell ignores for itself, and that children reset to their default before `exec`.
+/// Ignored signals are inherited across `exec`, so without the reset Ctrl-C (SIGINT) etc. would do nothing
+/// to the commands we run.
+pub const JOB_CONTROL_SIGNALS: [Signal; 6] = [
+	Signal::SIGHUP,
+	Signal::SIGINT,
+	Signal::SIGQUIT,
+	Signal::SIGTSTP,
+	Signal::SIGTTIN,
+	Signal::SIGTTOU,
+];
 
 use common::io::{IOTriple, STDERR_FD, STDIN_FD, STDOUT_FD};
 
@@ -59,6 +74,12 @@ impl Process {
 	/// `exec` the process, replacing the current process with the new process.
 	/// Because this function is always called in a child process, any persistent state set here will be lost.
 	fn exec(&self, triple: IOTriple) {
+		// Restore default signal dispositions that the shell (or the Rust runtime, for SIGPIPE) set to ignored.
+		for sig in JOB_CONTROL_SIGNALS.into_iter().chain([Signal::SIGPIPE]) {
+			// Safety: we're installing SIG_DFL, not a custom handler.
+			unsafe { signal(sig, SigHandler::SigDfl) }.unwrap();
+		}
+
 		if triple.stdin != STDIN_FD {
 			dup2(triple.stdin, STDIN_FD).unwrap();
 			close(triple.stdin).unwrap();
@@ -113,13 +134,28 @@ impl Process {
 			match fork() {
 				Ok(ForkResult::Parent { child }) => {
 					if let Some(pgid) = pgid {
-						setpgid(child, pgid)?;
+						if let Err(e) = setpgid(child, pgid) {
+							if e != Errno::EACCES {
+								return Err(e);
+							}
+						}
 					} else {
-						setpgid(child, child)?;
+						if let Err(e) = setpgid(child, child) {
+							if e != Errno::EACCES {
+								return Err(e);
+							}
+						}
 					}
 					self.state = ProcessState::Running(child);
 				}
 				Ok(ForkResult::Child) => {
+					let pid = getpid();
+					if let Some(pgid) = pgid {
+						setpgid(pid, pgid).expect("failed to set pgid");
+					} else {
+						setpgid(pid, pid).expect("failed to set pgid");
+					}
+					tcsetpgrp(STDIN_FD, getpgrp()).expect("failed to setpgrp");
 					self.exec(triple);
 				}
 				Err(e) => {
@@ -247,6 +283,18 @@ impl ProcessPipeline {
 			_ => return Err(WaitError::NotRunning),
 		};
 
+		let result = self.wait_for_group(pgid);
+
+		// Always take the terminal back, even if waiting failed, otherwise the shell is left in the background.
+		let handback = tcsetpgrp(STDIN_FD, getpgrp());
+
+		result?;
+		handback?;
+		self.status = PipelineState::Terminated;
+		Ok(())
+	}
+
+	fn wait_for_group(&mut self, pgid: Pid) -> Result<(), WaitError> {
 		while !self.has_terminated() {
 			let status = waitid(Id::PGid(pgid), WaitPidFlag::__WALL | WaitPidFlag::WEXITED)?;
 			if let Some(pid) = status.pid() {
@@ -259,8 +307,6 @@ impl ProcessPipeline {
 				}
 			}
 		}
-
-		self.status = PipelineState::Terminated;
 
 		Ok(())
 	}
