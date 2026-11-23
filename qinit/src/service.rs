@@ -9,6 +9,7 @@ use std::{
 	os::fd::AsRawFd,
 	path::PathBuf,
 	pin::Pin,
+	sync::Arc,
 	task::Poll,
 };
 
@@ -25,17 +26,17 @@ use nix::{
 		signal::Signal,
 		wait::{waitpid, WaitPidFlag, WaitStatus},
 	},
-	unistd::{chown, close, dup2, execve, fork, setgid, setuid, ForkResult, Gid, Pid, Uid},
+	unistd::{chown, close, dup2, execve, fork, setgid, setsid, setuid, ForkResult, Gid, Pid, Uid},
 };
 
-use crate::config::{Permissions, ServiceConfig, StartMode};
+use crate::config::{Permissions, RestartMode, ServiceConfig, StartMode};
 
 #[derive(Debug, Clone)]
 #[allow(dead_code)] // Some of the variants aren't used yet, but will be once we have a ctl binary.
 pub enum ServiceState {
 	// The service failed to start during the exec process.
 	Error(String),
-	Stopped,
+	Stopped(Pid),
 	// The service has been started, but has not yet hit its started conditions.
 	Started(Pid),
 
@@ -43,6 +44,7 @@ pub enum ServiceState {
 	Running(Pid),
 	Signaled(Pid, Signal),
 	Terminated(i32),
+	Unstarted,
 }
 
 #[derive(Debug, Clone)]
@@ -55,6 +57,8 @@ pub struct Service {
 	permissions: Permissions,
 	runtime_directory: Option<String>,
 	start_mode: StartMode,
+	restart_mode: RestartMode,
+	restart_delay: u64,
 }
 
 impl Service {
@@ -63,10 +67,12 @@ impl Service {
 			name: config.name.clone(),
 			args,
 			command: config.service.command.clone(),
-			state: ServiceState::Stopped,
+			state: ServiceState::Unstarted,
 			permissions: config.permissions.clone(),
 			runtime_directory: config.runtime_directory.clone(),
 			start_mode: config.start_mode,
+			restart_mode: config.restart_mode,
+			restart_delay: config.restart_delay,
 		}
 	}
 
@@ -194,6 +200,7 @@ impl Service {
 				// Setup all the pre-execution stuff. `unwrap` is fine here because we absolutely shouldn't return
 				// in the child process.
 
+				setsid().expect("failed to setsid");
 				self.set_runtime_directory()
 					.with_context(|| {
 						format!(
@@ -332,6 +339,21 @@ impl ServiceManager {
 				// Hold the services lock across the fork so that the child can't notify us (via the control socket)
 				// or be reaped before it's registered in the services list.
 				let mut services = self.services.lock().await;
+
+				let existing_service_pos = services.iter().position(|s| s.matches(&service.name, &service.args));
+				if let Some(existing_service_pos) = existing_service_pos {
+					if !matches!(
+						services[existing_service_pos].state,
+						ServiceState::Terminated(_) | ServiceState::Signaled(_, _)
+					) {
+						warn!(
+							self.logger,
+							"Service {} is being started, but is already running", service.name
+						);
+						return;
+					}
+				}
+
 				if service.start().is_err() {
 					// service.state = ServiceState::Error(e.to_string());
 					return;
@@ -342,7 +364,11 @@ impl ServiceManager {
 					_ => return,
 				};
 
-				services.push(service);
+				if let Some(existing_service_pos) = existing_service_pos {
+					services[existing_service_pos] = service;
+				} else {
+					services.push(service);
+				}
 			}
 
 			if start_mode == StartMode::Run {
@@ -421,7 +447,7 @@ impl ServiceManager {
 	}
 
 	/// Sets the status of a process.
-	async fn set_process_status(&self, status: WaitStatus) {
+	async fn set_process_status(self: &Arc<Self>, status: WaitStatus) {
 		// If there is no PID, we can't do anything.
 		let pid = match status.pid() {
 			Some(pid) => pid,
@@ -439,18 +465,56 @@ impl ServiceManager {
 			match status {
 				WaitStatus::Exited(_, status) => {
 					service.state = ServiceState::Terminated(status);
+					// Done services are considered "started" when they exit. This is a bit ick because `trigger_start_sweep`
+					// can lock the services list again to start more things, so we need to clone + drop the lock here so
+					// that that doesn't deadlock.
+					let service = service.clone();
+					drop(services);
+
 					if status == 0 && service.start_mode == StartMode::Done {
-						// Done services are considered "started" when they exit. This is a bit ick because `trigger_start_sweep`
-						// can lock the services list again to start more things, so we need to clone + drop the lock here so
-						// that that doesn't deadlock.
-						let service = service.clone();
-						drop(services);
 						self.trigger_start_sweep(&service).await;
 					}
+
+					let should_restart = match service.restart_mode {
+						RestartMode::Always => true,
+						RestartMode::OnFailure => status != 0,
+						_ => false,
+					};
+
+					if should_restart {
+						let restart_delay = service.restart_delay;
+						let self_clone = Arc::clone(self);
+						tokio::spawn(async move {
+							tokio::time::sleep(std::time::Duration::from_millis(restart_delay)).await;
+							self_clone.start(service).await;
+						});
+					}
 				}
-				WaitStatus::Signaled(_, signal, _) | WaitStatus::Stopped(_, signal) => {
+				WaitStatus::Signaled(_, signal, _) => {
 					service.state = ServiceState::Signaled(pid, signal);
+					let service = service.clone();
+					let should_restart = match service.restart_mode {
+						RestartMode::Always => true,
+						RestartMode::OnFailure => matches!(
+							signal,
+							Signal::SIGKILL
+								| Signal::SIGSEGV | Signal::SIGABRT
+								| Signal::SIGBUS | Signal::SIGFPE
+								| Signal::SIGILL
+						),
+						_ => false,
+					};
+
+					if should_restart {
+						let restart_delay = service.restart_delay;
+						let self_clone = Arc::clone(self);
+						tokio::spawn(async move {
+							tokio::time::sleep(std::time::Duration::from_millis(restart_delay)).await;
+							self_clone.start(service).await;
+						});
+					}
 				}
+				WaitStatus::Stopped(_, _) => service.state = ServiceState::Stopped(pid),
 				WaitStatus::Continued(_) => {
 					service.state = ServiceState::Running(pid);
 				}
@@ -464,7 +528,7 @@ impl ServiceManager {
 	}
 
 	/// Infinitely waits for services to exit, marking their status.
-	pub async fn reaper(&self) {
+	pub async fn reaper(self: &Arc<Self>) {
 		self.new_service_notify.notified().await;
 		loop {
 			let pid = WaitFuture::new(Pid::from_raw(-1), WaitPidFlag::__WALL).await;

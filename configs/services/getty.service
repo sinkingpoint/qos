@@ -1,5 +1,6 @@
 name = "getty"
 description = "Getty on ${TTY}"
+restart_mode = "always"
 
 [service]
 command = "/sbin/getty ${TTY}"

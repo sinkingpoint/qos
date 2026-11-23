@@ -5,9 +5,8 @@ use serde::Deserialize;
 
 /// The StartMode of a service, that defines what must happen for the
 /// service to be considered "started".
-#[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
+#[derive(Deserialize, Debug, Clone, Copy, PartialEq, Default)]
 #[serde(rename_all = "lowercase")]
-#[derive(Default)]
 pub enum StartMode {
 	/// The service is considered started immediately once itsbeen exec'd.
 	#[default]
@@ -155,6 +154,25 @@ impl Default for Permissions {
 	}
 }
 
+#[derive(Deserialize, Debug, Clone, Copy, PartialEq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum RestartMode {
+	/// The service will not be restarted if it exits.
+	#[default]
+	None,
+
+	/// The service will be restarted if it exits with a non-zero exit code.
+	OnFailure,
+
+	/// The service will be restarted if it exits for any reason.
+	Always,
+}
+
+// The default restart delay for a service, in milliseconds.
+fn default_restart_delay() -> u64 {
+	100
+}
+
 /// A service definition.
 #[derive(Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -203,6 +221,14 @@ pub struct ServiceConfig {
 	/// The result of validating this service.
 	#[serde(skip)]
 	pub errors: ValidationResult,
+
+	/// The restart mode of the service. This defines what happens if the service exits.
+	#[serde(default)]
+	pub restart_mode: RestartMode,
+
+	/// The delay before restarting the service, in milliseconds.
+	#[serde(default = "default_restart_delay")]
+	pub restart_delay: u64,
 }
 
 impl ServiceConfig {
