@@ -32,7 +32,7 @@ members = [
     "tables",
     "udev",
     "udevd", "dns", "compositor",
-    "wl-test", "wayland", "qui", "desktop", "terminal",
+    "wl-test", "wayland", "qui", "desktop", "terminal", "ps",
 ]
 
 [workspace.dependencies]
