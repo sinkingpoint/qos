@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use qui::{
 	Anchor, AppEvent, Layer, LayerSurface, WaylandContext,
@@ -28,19 +28,26 @@ fn main() -> std::io::Result<()> {
 	draw_bar(&mut bar, &font);
 	draw_background(&mut background);
 
-	let mut last_bar_render = std::time::Instant::now();
+	let mut last_bar_render = Instant::now();
 	let mut bar_render_ready = false;
 
 	loop {
-		if let Some((object_id, event)) = context.borrow_mut().poll(Some(Duration::from_secs(1)))? {
+		let current_time = Instant::now();
+		let time_since_last_render = current_time.saturating_duration_since(last_bar_render);
+		let time_till_next_render = if bar_render_ready {
+			Some(Duration::from_secs(1).saturating_sub(time_since_last_render))
+		} else {
+			None
+		};
+		let next_event = context.borrow_mut().poll(time_till_next_render)?;
+		if let Some((object_id, event)) = next_event {
 			if bar.is_event_for(object_id) {
 				let bar_event = bar.handle_event(object_id, event)?;
 				if matches!(bar_event, Some(AppEvent::RenderReady)) {
 					bar_render_ready = true;
 				}
 			} else if background.is_event_for(object_id) {
-				let background_event = background.handle_event(object_id, event)?;
-				if matches!(background_event, Some(AppEvent::RenderReady)) {}
+				background.handle_event(object_id, event)?;
 			}
 		}
 
