@@ -28,6 +28,7 @@ fn main() -> std::io::Result<()> {
 	draw_bar(&mut bar, &font);
 	draw_background(&mut background);
 
+	let mut last_bar_render = std::time::Instant::now();
 	let mut bar_render_ready = false;
 
 	loop {
@@ -43,8 +44,9 @@ fn main() -> std::io::Result<()> {
 			}
 		}
 
-		if bar_render_ready {
+		if bar_render_ready && last_bar_render.elapsed() >= std::time::Duration::from_secs(1) {
 			draw_bar(&mut bar, &font);
+			last_bar_render = std::time::Instant::now();
 			bar_render_ready = false;
 		}
 	}
