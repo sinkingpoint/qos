@@ -97,7 +97,7 @@ impl Widget for Scene {
 
 	fn handle_event(&mut self, event: &AppEvent) -> Vec<Self::Event> {
 		self.handle_event(event);
-		self.pending.drain(..).collect()
+		std::mem::take(&mut self.pending)
 	}
 
 	fn render(&mut self, canvas: &mut Canvas) {

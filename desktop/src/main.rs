@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use qui::{
 	Anchor, AppEvent, Layer, LayerSurface, WaylandContext,
 	font::{BdfFont, Font},
@@ -26,52 +28,24 @@ fn main() -> std::io::Result<()> {
 	draw_bar(&mut bar, &font);
 	draw_background(&mut background);
 
+	let mut bar_render_ready = false;
+
 	loop {
-		let mut handled_any = false;
-		let mut bar_render_ready = false;
-		let mut background_render_ready = false;
-
-		while let Some(bar_event) = bar.try_poll()? {
-			handled_any = true;
-			if matches!(bar_event, AppEvent::RenderReady) {
-				bar_render_ready = true;
-			}
-		}
-
-		while let Some(background_event) = background.try_poll()? {
-			handled_any = true;
-			if matches!(background_event, AppEvent::RenderReady) {
-				background_render_ready = true;
-			}
-		}
-
-		// Reconciliation pass: polling one surface can route packets that enqueue
-		// events for the other surface without yielding an event in that call.
-		while let Some(bar_event) = bar.try_poll()? {
-			handled_any = true;
-			if matches!(bar_event, AppEvent::RenderReady) {
-				bar_render_ready = true;
-			}
-		}
-
-		while let Some(background_event) = background.try_poll()? {
-			handled_any = true;
-			if matches!(background_event, AppEvent::RenderReady) {
-				background_render_ready = true;
+		if let Some((object_id, event)) = context.borrow_mut().poll(Some(Duration::from_secs(1)))? {
+			if bar.is_event_for(object_id) {
+				let bar_event = bar.handle_event(object_id, event)?;
+				if matches!(bar_event, Some(AppEvent::RenderReady)) {
+					bar_render_ready = true;
+				}
+			} else if background.is_event_for(object_id) {
+				let background_event = background.handle_event(object_id, event)?;
+				if matches!(background_event, Some(AppEvent::RenderReady)) {}
 			}
 		}
 
 		if bar_render_ready {
 			draw_bar(&mut bar, &font);
-		}
-
-		if background_render_ready {
-			draw_background(&mut background);
-		}
-
-		if !handled_any {
-			// Nothing queued for our surfaces right now, so block for one incoming packet.
-			context.borrow_mut().dispatch_one()?;
+			bar_render_ready = false;
 		}
 	}
 }

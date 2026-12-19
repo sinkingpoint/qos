@@ -6,10 +6,14 @@ use std::{
 		unix::{io::AsRawFd, net::UnixStream},
 	},
 	sync::Arc,
+	time::{Duration, Instant},
 };
 
 use nix::{
 	cmsg_space,
+	errno::Errno,
+	libc::c_int,
+	poll::{PollFd, PollFlags, poll},
 	sys::socket::{ControlMessage, ControlMessageOwned, MsgFlags, recvmsg, sendmsg},
 };
 
@@ -30,7 +34,45 @@ impl WaylandConnection {
 		}
 	}
 
-	/// Receive one Wayland packet from the socket. Any file descriptors
+	/// Wait until the socket has data to read, or until `timeout` passes. `None` waits forever.
+	/// Returns `true` if the socket is readable, `false` if the timeout expired.
+	/// Nothing is read from the socket: this only waits. A hung-up or errored socket counts as
+	/// "readable", so the following read is what reports the problem.
+	pub fn wait_readable(&self, timeout: Option<Duration>) -> io::Result<bool> {
+		let deadline = timeout.map(|t| Instant::now() + t);
+		loop {
+			let timeout_ms: c_int = match deadline {
+				None => -1,
+				Some(deadline) => {
+					let remaining = deadline.saturating_duration_since(Instant::now());
+					// Round up, so a sub-millisecond remainder sleeps for 1ms instead of spinning on 0.
+					let ms = remaining.as_micros().div_ceil(1000);
+					ms.min(c_int::MAX as u128) as c_int
+				}
+			};
+
+			let mut fds = [PollFd::new(self.stream.as_ref(), PollFlags::POLLIN)];
+			match poll(&mut fds, timeout_ms) {
+				Ok(0) => return Ok(false),
+				Ok(_) => return Ok(true),
+				// Interrupted by a signal: go round again with whatever time is left.
+				Err(Errno::EINTR) => continue,
+				Err(e) => return Err(io::Error::from_raw_os_error(e as i32)),
+			}
+		}
+	}
+
+	/// Like `recv_packet`, but gives up and returns `None` if no packet starts arriving within `timeout`.
+	/// The timeout only applies to the wait *before* a packet: once the socket is readable the whole packet
+	/// is read, so a timeout can never leave us halfway through one.
+	pub fn recv_packet_timeout(&mut self, timeout: Option<Duration>) -> io::Result<Option<WaylandPacket>> {
+		if !self.wait_readable(timeout)? {
+			return Ok(None);
+		}
+		self.recv_packet().map(Some)
+	}
+
+	/// Receive one Wayland packet from the socket, blocking until it arrives. Any file descriptors
 	/// received alongside the packet are pushed onto `self.fds`.
 	pub fn recv_packet(&mut self) -> io::Result<WaylandPacket> {
 		let mut header = [0u8; 8];

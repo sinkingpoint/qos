@@ -121,44 +121,14 @@ impl LayerSurface {
 		})
 	}
 
-	pub fn poll(&mut self) -> io::Result<AppEvent> {
-		let buffer_ids = self.buffers.all_ids();
-		loop {
-			let (object_id, event) = self.context.borrow_mut().poll(&[
-				self.surface_id,
-				self.layer_surface_id,
-				self.frame_callback_id,
-				buffer_ids[0],
-				buffer_ids[1],
-			])?;
-			if let Some(app_event) = self.interpret_event(object_id, event)? {
-				return Ok(app_event);
-			}
-		}
+	pub fn is_event_for(&self, object_id: u32) -> bool {
+		object_id == self.surface_id
+			|| object_id == self.layer_surface_id
+			|| object_id == self.frame_callback_id
+			|| self.buffers.all_ids().contains(&object_id)
 	}
 
-	pub fn try_poll(&mut self) -> io::Result<Option<AppEvent>> {
-		let buffer_ids = self.buffers.all_ids();
-		loop {
-			let maybe = self.context.borrow_mut().try_poll(&[
-				self.surface_id,
-				self.layer_surface_id,
-				self.frame_callback_id,
-				buffer_ids[0],
-				buffer_ids[1],
-			])?;
-			match maybe {
-				None => return Ok(None),
-				Some((object_id, event)) => {
-					if let Some(app_event) = self.interpret_event(object_id, event)? {
-						return Ok(Some(app_event));
-					}
-				}
-			}
-		}
-	}
-
-	fn interpret_event(&mut self, object_id: u32, event: ContextEvent) -> io::Result<Option<AppEvent>> {
+	pub fn handle_event(&mut self, object_id: u32, event: ContextEvent) -> io::Result<Option<AppEvent>> {
 		if let ContextEvent::Pointer(pointer_event) = event {
 			match pointer_event {
 				PointerEvent::Move(event) => {

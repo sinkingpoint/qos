@@ -65,8 +65,21 @@ fn main() {
 			Err(TryRecvError::Empty) => {}
 		}
 
-		let event = app.poll().expect("failed to poll app events");
-		match event {
+		let Some((object_id, event)) = app.poll(None).expect("failed to poll app events") else {
+			continue;
+		};
+
+		if !app.is_event_for(object_id) {
+			eprintln!("[terminal] unclaimed event for object {}: {:?}", object_id, event);
+			continue;
+		}
+
+		// The window may swallow the event (e.g. a buffer release while still waiting on the frame callback).
+		let Some(app_event) = app.handle_event(object_id, &event).expect("failed to handle app event") else {
+			continue;
+		};
+
+		match app_event {
 			qui::AppEvent::Keyboard {
 				#[allow(unused_variables)]
 				keycode,

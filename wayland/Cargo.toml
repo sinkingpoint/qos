@@ -7,4 +7,4 @@ edition = "2024"
 bitflags = "2"
 bytestruct = { path = "../bytestruct" }
 bytestruct-derive = { path = "../bytestruct/bytestruct-derive" }
-nix = { workspace = true, features = ["socket", "uio"] }
+nix = { workspace = true, features = ["socket", "uio", "poll"] }

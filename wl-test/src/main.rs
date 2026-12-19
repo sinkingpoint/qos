@@ -21,7 +21,14 @@ fn main() -> std::io::Result<()> {
 	bar.commit_frame()?;
 
 	loop {
-		let event = app.poll()?;
+		let Some((object_id, ctx_event)) = app.poll(None)? else {
+			continue;
+		};
+
+		let Some(event) = app.handle_event(object_id, &ctx_event)? else {
+			continue;
+		};
+
 		scene.handle_event(&event);
 		match event {
 			AppEvent::RenderReady => {
@@ -45,8 +52,9 @@ fn main() -> std::io::Result<()> {
 		}
 
 		// Drain bar events non-blocking so its socket doesn't fill up.
-		while let Some(bar_event) = bar.try_poll()? {
-			if matches!(bar_event, AppEvent::RenderReady) {
+		if bar.is_event_for(object_id) {
+			let bar_event = bar.handle_event(object_id, ctx_event)?;
+			if matches!(bar_event, Some(AppEvent::RenderReady)) {
 				draw_bar(&mut bar, &font);
 				bar.commit_frame()?;
 			}

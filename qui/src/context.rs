@@ -1,10 +1,11 @@
 use std::{
 	cell::RefCell,
-	collections::{HashMap, VecDeque},
+	collections::VecDeque,
 	env,
 	io::{self, Cursor},
 	os::{fd::OwnedFd, unix::net::UnixStream},
 	rc::Rc,
+	time::Duration,
 };
 
 use bytestruct::{Endian, ReadFromWithEndian};
@@ -29,7 +30,7 @@ pub struct WaylandContext {
 	pub(crate) next_object_id: ObjectId,
 	pub(crate) keyboard: Keyboard,
 	fds: VecDeque<OwnedFd>,
-	events: HashMap<u32, VecDeque<ContextEvent>>,
+	events: VecDeque<(u32, ContextEvent)>,
 	keyboard_focus: Option<u32>,
 	mouse_focus: Option<u32>,
 	last_mouse_surface: Option<u32>,
@@ -70,7 +71,7 @@ impl WaylandContext {
 			keyboard_id,
 			next_object_id: next_obj_id,
 			fds: VecDeque::new(),
-			events: HashMap::new(),
+			events: VecDeque::new(),
 			keyboard_focus: None,
 			mouse_focus: None,
 			last_mouse_surface: None,
@@ -78,44 +79,26 @@ impl WaylandContext {
 		})))
 	}
 
-	pub fn dispatch_one(&mut self) -> io::Result<()> {
-		let packet = self.conn.recv_packet()?;
-		self.route_packet(packet)
-	}
-
-	pub fn poll(&mut self, object_id: &[u32]) -> io::Result<(u32, ContextEvent)> {
+	pub fn poll(&mut self, timeout: Option<Duration>) -> io::Result<Option<(u32, ContextEvent)>> {
 		loop {
-			if let Some(item) = self.try_poll(object_id)? {
-				return Ok(item);
+			if let Some(item) = self.try_poll()? {
+				return Ok(Some(item));
 			}
 			// No data in queues and nothing on socket — block until data arrives.
-			let packet = self.conn.recv_packet()?;
+			let Some(packet) = self.conn.recv_packet_timeout(timeout)? else {
+				return Ok(None);
+			};
+
 			self.route_packet(packet)?;
 		}
 	}
 
 	/// Non-blocking variant: returns `None` if no event is ready right now.
-	pub fn try_poll(&mut self, object_id: &[u32]) -> io::Result<Option<(u32, ContextEvent)>> {
-		// Drain in-memory queues first (free — no syscall).
-		for id in object_id {
-			if let Some(queue) = self.events.get_mut(id)
-				&& let Some(event) = queue.pop_front()
-			{
-				return Ok(Some((*id, event)));
-			}
+	pub fn try_poll(&mut self) -> io::Result<Option<(u32, ContextEvent)>> {
+		if let Some(event) = self.events.pop_front() {
+			return Ok(Some(event));
 		}
-		// Read and route packets until the socket is empty or we get one for our objects.
-		while self.conn.has_data() {
-			let packet = self.conn.recv_packet()?;
-			self.route_packet(packet)?;
-			for id in object_id {
-				if let Some(queue) = self.events.get_mut(id)
-					&& let Some(event) = queue.pop_front()
-				{
-					return Ok(Some((*id, event)));
-				}
-			}
-		}
+
 		Ok(None)
 	}
 
@@ -139,9 +122,7 @@ impl WaylandContext {
 
 			if let Some(focus) = self.keyboard_focus {
 				self.events
-					.entry(focus)
-					.or_default()
-					.push_back(ContextEvent::Keyboard(event, resolved_keysym));
+					.push_back((focus, ContextEvent::Keyboard(event, resolved_keysym)));
 			}
 		} else if packet.object_id == self.pointer_id
 			&& let Some(event) = PointerEvent::parse(packet.opcode, &packet.payload, &mut self.fds)
@@ -164,10 +145,7 @@ impl WaylandContext {
 				_ => self.mouse_focus,
 			};
 			if let Some(focus) = route_to {
-				self.events
-					.entry(focus)
-					.or_default()
-					.push_back(ContextEvent::Pointer(event));
+				self.events.push_back((focus, ContextEvent::Pointer(event)));
 			}
 		} else if packet.object_id == self.globals.xdg_wm_base.unwrap()
 			&& let Some(event) = XdgWmBaseEvent::parse(packet.opcode, &packet.payload, &mut self.fds)
@@ -178,13 +156,13 @@ impl WaylandContext {
 			}
 			.write_as_packet(self.globals.xdg_wm_base.unwrap(), &self.conn.stream)?;
 		} else {
-			self.events
-				.entry(packet.object_id)
-				.or_default()
-				.push_back(ContextEvent::Unknown {
+			self.events.push_back((
+				packet.object_id,
+				ContextEvent::Unknown {
 					opcode: packet.opcode,
 					payload: packet.payload,
-				});
+				},
+			));
 		}
 		Ok(())
 	}

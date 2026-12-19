@@ -1,6 +1,6 @@
-use std::io;
+use std::{io, time::Duration};
 
-use crate::{AppEvent, Scene, TopBar, TopBarEvent, Widget, WidgetHandle, Window};
+use crate::{AppEvent, Scene, TopBar, TopBarEvent, Widget, WidgetHandle, Window, context::ContextEvent};
 
 pub struct App {
 	window: Window,
@@ -20,21 +20,29 @@ impl App {
 		self.scene.add_widget(widget, 0, TopBar::HEIGHT)
 	}
 
-	pub fn poll(&mut self) -> io::Result<AppEvent> {
-		let event = self.window.poll()?;
-		self.handle_event(&event)?;
-		Ok(event)
+	pub fn poll(&mut self, timeout: Option<Duration>) -> io::Result<Option<(u32, ContextEvent)>> {
+		self.window.poll(timeout)
 	}
 
-	fn handle_event(&mut self, event: &AppEvent) -> io::Result<()> {
-		self.scene.handle_event(event);
+	pub fn is_event_for(&self, id: u32) -> bool {
+		self.window.is_event_for(id)
+	}
+
+	/// Handles an event that `is_event_for` claimed. The window turns the raw protocol event into an `AppEvent`
+	/// (or swallows it, e.g. a lone buffer release), and the scene gets a look at it before it's returned to the caller.
+	pub fn handle_event(&mut self, object_id: u32, event: &ContextEvent) -> io::Result<Option<AppEvent>> {
+		let Some(app_event) = self.window.handle_event(object_id, event)? else {
+			return Ok(None);
+		};
+
+		self.scene.handle_event(&app_event);
 		// drain topbar events and handle drag internally
 		while let Some(ev) = self.scene.poll() {
 			if let Some(TopBarEvent::DragStarted(serial)) = self.top_bar.extract(&ev) {
 				self.window.start_move(*serial)?;
 			}
 		}
-		Ok(())
+		Ok(Some(app_event))
 	}
 
 	pub fn render(&mut self) -> io::Result<()> {
