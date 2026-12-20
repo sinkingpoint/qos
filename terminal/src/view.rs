@@ -46,8 +46,13 @@ pub struct TerminalState {
 	// The contents of the terminal display, as a Vec of rows of cells.
 	contents: Vec<Vec<Cell>>,
 
-	// The row that is currently displayed at the top of the display, relative to the top of the contents.
-	scroll_position: usize,
+	// The row of `contents` where the shell's screen starts. The cursor, and all writes,
+	// are relative to this. It only moves when output scrolls off the bottom.
+	screen_top: usize,
+
+	// The row of `contents` shown at the top of the display. Normally the same as
+	// `screen_top`, but the scrollbar can move it up into the history.
+	view_top: usize,
 
 	// The dimensions of the terminal screen, in cells.
 	dimensions: (usize, usize),
@@ -65,7 +70,8 @@ impl TerminalState {
 			cursor_position: (0, 0),
 			partial_escape: None,
 			contents: vec![vec![Cell::blank(); cols]; rows],
-			scroll_position: 0,
+			screen_top: 0,
+			view_top: 0,
 			dimensions: (cols, rows),
 			current_fg_color: 0xFFFFFFFF,
 			current_bg_color: 0xFF000000,
@@ -132,9 +138,14 @@ impl TerminalState {
 		} else {
 			let overflow = y - self.dimensions.1 + 1;
 			self.cursor_position.1 = self.dimensions.1 - 1;
-			// We hit the bottom of the terminal, so scroll up
-			self.scroll_position += overflow;
-			if self.contents.len() < (self.scroll_position + self.dimensions.1) {
+			// We hit the bottom of the terminal, so scroll up. If the view was following the
+			// screen, keep it following; if it's been scrolled back into the history, leave it there.
+			let view_following = self.view_top == self.screen_top;
+			self.screen_top += overflow;
+			if view_following {
+				self.view_top = self.screen_top;
+			}
+			if self.contents.len() < (self.screen_top + self.dimensions.1) {
 				// Add new blank lines if we haven't already scrolled past the end of the buffer
 				self.contents
 					.extend(vec![vec![Cell::blank(); self.dimensions.0]; overflow]);
@@ -211,9 +222,9 @@ impl TerminalState {
 	}
 
 	// The row in `contents` that the cursor is on. `cursor_position` is relative to the
-	// top of the screen, which is `scroll_position` rows into `contents`.
+	// top of the screen, which is `screen_top` rows into `contents`.
 	fn cursor_row(&self) -> usize {
-		self.cursor_position.1 + self.scroll_position
+		self.cursor_position.1 + self.screen_top
 	}
 
 	fn push_char(&mut self, ch: char) {
@@ -263,9 +274,11 @@ impl ScrollTarget for Terminal {
 
 	fn handle_scroll(&mut self, scroll_position: f32) {
 		let mut state = self.state.lock().unwrap();
-		// We need to choose the row from 0 to (total rows - height in rows) to display at the top.
-		let end = state.contents.len() - state.dimensions.1;
-		state.scroll_position = (end as f32 * scroll_position) as usize;
+		// Choose the row from 0 to `screen_top` (the bottom of the history) to display at the top.
+		// This only moves the view; the shell keeps writing at `screen_top`.
+		let end = state.screen_top;
+		state.view_top = ((end as f32 * scroll_position).round() as usize).min(end);
+		state.needs_render = true;
 	}
 }
 
@@ -321,7 +334,7 @@ impl Widget for Terminal {
 		for (y, row) in state
 			.contents
 			.iter()
-			.skip(state.scroll_position)
+			.skip(state.view_top)
 			.take(state.dimensions.1)
 			.enumerate()
 		{
@@ -344,11 +357,14 @@ impl Widget for Terminal {
 			}
 		}
 
-		if state.cursor_visible {
+		// The cursor lives on the screen, so only draw it if that part of the screen is in view.
+		let cursor_row = state.cursor_row();
+		let cursor_in_view = cursor_row >= state.view_top && cursor_row < state.view_top + state.dimensions.1;
+		if state.cursor_visible && cursor_in_view {
 			let cursor_flash_color = if state.cursor_flash_on { 0xFFFFFFFF } else { 0xFF000000 };
 			canvas.fill_rect(
 				state.cursor_position.0 as i32 * char_width,
-				(state.cursor_position.1) as i32 * char_height,
+				(cursor_row - state.view_top) as i32 * char_height,
 				char_width,
 				char_height,
 				cursor_flash_color,
