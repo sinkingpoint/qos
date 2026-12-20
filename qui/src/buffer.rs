@@ -4,7 +4,7 @@ use bytestruct::{Endian, WriteToWithEndian};
 use nix::sys::mman::{MapFlags, ProtFlags, mmap};
 use wayland::{shm::CreatePoolRequest, shm_pool::CreateBufferRequest, types::WaylandPayload};
 
-use crate::{canvas::Canvas, context::WaylandContext};
+use crate::{canvas::Canvas, context::WaylandContext, geometry::Rect};
 
 pub struct Buffer {
 	pub(crate) id: u32,
@@ -13,7 +13,7 @@ pub struct Buffer {
 	pool_size: usize,
 	width: i32,
 	height: i32,
-	damage: Vec<(i32, i32, i32, i32)>,
+	damage: Vec<Rect>,
 	released: bool,
 }
 
@@ -81,7 +81,7 @@ impl Buffer {
 		Canvas::new(pixels, self.width, self.height, self.width, 0, 0, &mut self.damage)
 	}
 
-	pub fn drain_damage(&mut self) -> impl Iterator<Item = (i32, i32, i32, i32)> + '_ {
+	pub fn drain_damage(&mut self) -> impl Iterator<Item = Rect> + '_ {
 		self.damage.drain(..)
 	}
 

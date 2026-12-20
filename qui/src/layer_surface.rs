@@ -201,10 +201,10 @@ impl LayerSurface {
 		.write_as_packet(self.surface_id, &self.context.borrow().conn.stream)?;
 		for damage in self.buffers.current_buffer().drain_damage() {
 			DamageRequest {
-				x: damage.0,
-				y: damage.1,
-				width: damage.2,
-				height: damage.3,
+				x: damage.x,
+				y: damage.y,
+				width: damage.width,
+				height: damage.height,
 			}
 			.write_as_packet(self.surface_id, &self.context.borrow().conn.stream)?;
 		}

@@ -1,4 +1,4 @@
-use crate::font::Font;
+use crate::{font::Font, geometry::Rect};
 
 pub struct Canvas<'a> {
 	pub width: i32,
@@ -7,7 +7,7 @@ pub struct Canvas<'a> {
 	pixels: &'a mut [u32],
 	x_offset: i32,
 	y_offset: i32,
-	damage: &'a mut Vec<(i32, i32, i32, i32)>,
+	damage: &'a mut Vec<Rect>,
 }
 
 impl<'a> Canvas<'a> {
@@ -18,7 +18,7 @@ impl<'a> Canvas<'a> {
 		stride: i32,
 		x_offset: i32,
 		y_offset: i32,
-		damage: &'a mut Vec<(i32, i32, i32, i32)>,
+		damage: &'a mut Vec<Rect>,
 	) -> Self {
 		Self {
 			width,
@@ -53,7 +53,30 @@ impl<'a> Canvas<'a> {
 	}
 
 	fn record_damage(&mut self, x: i32, y: i32, width: i32, height: i32) {
-		self.damage.push((x + self.x_offset, y + self.y_offset, width, height));
+		// Check whether we can merge this new rect into an existing one, or if we can extend an existing one
+		let Some(new_rect) = Rect::new(x + self.x_offset, y + self.y_offset, width, height).intersection(&Rect::new(
+			self.x_offset,
+			self.y_offset,
+			self.width,
+			self.height,
+		)) else {
+			return;
+		};
+
+		let mut can_replace_index = None;
+		for (i, existing_rect) in self.damage.iter().enumerate() {
+			let (union, clean) = existing_rect.union(&new_rect);
+			if clean {
+				can_replace_index = Some((i, union));
+				break;
+			}
+		}
+
+		if let Some((i, union)) = can_replace_index {
+			self.damage[i] = union;
+		} else {
+			self.damage.push(new_rect);
+		}
 	}
 
 	pub fn set_pixel(&mut self, x: i32, y: i32, color: u32) {
