@@ -10,8 +10,8 @@ pub struct App {
 
 impl App {
 	pub fn new(title: impl Into<String>, width: i32, height: i32) -> io::Result<Self> {
-		let window = Window::new(width, height)?;
-		let mut scene = Scene::new(width, height);
+		let window = Window::new(width, height + TopBar::HEIGHT)?;
+		let mut scene = Scene::new(width, height + TopBar::HEIGHT);
 		let top_bar = scene.add_widget(TopBar::new(title.into()), 0, 0);
 		Ok(Self { window, scene, top_bar })
 	}
