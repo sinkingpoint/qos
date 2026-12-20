@@ -186,21 +186,21 @@ impl TerminalState {
 				self.cursor_visible = true;
 			}
 			ANSIEscapeSequence::EraseInLine(mode) => {
-				let y = self.cursor_position.1;
+				let row = self.cursor_row();
 				match mode.0 {
 					0 => {
 						for x in self.cursor_position.0..self.dimensions.0 {
-							self.contents[y + self.scroll_position][x] = Cell::blank();
+							self.contents[row][x] = Cell::blank();
 						}
 					}
 					1 => {
 						for x in 0..=self.cursor_position.0 {
-							self.contents[y + self.scroll_position][x] = Cell::blank();
+							self.contents[row][x] = Cell::blank();
 						}
 					}
 					2 => {
 						for x in 0..self.dimensions.0 {
-							self.contents[y + self.scroll_position][x] = Cell::blank();
+							self.contents[row][x] = Cell::blank();
 						}
 					}
 					_ => {}
@@ -210,8 +210,15 @@ impl TerminalState {
 		}
 	}
 
+	// The row in `contents` that the cursor is on. `cursor_position` is relative to the
+	// top of the screen, which is `scroll_position` rows into `contents`.
+	fn cursor_row(&self) -> usize {
+		self.cursor_position.1 + self.scroll_position
+	}
+
 	fn push_char(&mut self, ch: char) {
-		self.contents[self.cursor_position.1][self.cursor_position.0] = Cell {
+		let row = self.cursor_row();
+		self.contents[row][self.cursor_position.0] = Cell {
 			ch,
 			fg_color: self.current_fg_color,
 			bg_color: self.current_bg_color,
