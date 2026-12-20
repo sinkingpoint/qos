@@ -1,7 +1,9 @@
 use std::{
 	cell::RefCell,
 	io::{self, Cursor},
+	os::unix::net::UnixStream,
 	rc::Rc,
+	sync::Arc,
 	time::Duration,
 };
 
@@ -133,6 +135,10 @@ impl Window {
 
 	pub fn poll(&mut self, timeout: Option<Duration>) -> io::Result<Option<(u32, ContextEvent)>> {
 		self.context.borrow_mut().poll(timeout)
+	}
+
+	pub fn fd(&self) -> Arc<UnixStream> {
+		self.context.borrow().conn.stream.clone()
 	}
 
 	pub fn handle_event(&mut self, object_id: u32, event: &ContextEvent) -> io::Result<Option<AppEvent>> {

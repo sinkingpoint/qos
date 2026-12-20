@@ -1,11 +1,7 @@
 use std::{
 	collections::VecDeque,
 	os::fd::AsRawFd,
-	sync::{
-		Arc, Mutex,
-		mpsc::{self, TryRecvError},
-	},
-	thread,
+	sync::{Arc, Mutex},
 };
 
 use nix::{
@@ -13,7 +9,7 @@ use nix::{
 	unistd::{execve, write},
 };
 use qui::{
-	ScrollView,
+	Pollable, ScrollView,
 	font::{BdfFont, Font},
 };
 
@@ -40,75 +36,60 @@ fn main() {
 	app.render().expect("failed to render app");
 
 	let read_fd = pty.master.as_raw_fd();
-	let (shell_exit_tx, shell_exit_rx) = mpsc::channel();
-	thread::spawn(move || {
-		loop {
-			let mut input_buf = [0u8; 1024];
-			let n = match nix::unistd::read(read_fd, &mut input_buf) {
-				Ok(n) => n,
-				Err(_) => {
-					let _ = shell_exit_tx.send(());
-					break;
-				}
-			};
-			if n == 0 {
-				let _ = shell_exit_tx.send(());
-				break; // EOF
-			}
-			let input = &input_buf[..n];
-			state.lock().unwrap().handle_input(input);
-		}
-	});
 
 	loop {
-		match shell_exit_rx.try_recv() {
-			Ok(()) | Err(TryRecvError::Disconnected) => break,
-			Err(TryRecvError::Empty) => {}
-		}
-
-		let Some((object_id, event)) = app.poll(None).expect("failed to poll app events") else {
-			// We hit a timeout. Something needs to be rerendered.
-			if render_ready && app.needs_render() {
-				app.render().expect("failed to render app");
-				render_ready = false;
-			}
-
-			continue;
-		};
-
-		if !app.is_event_for(object_id) {
-			eprintln!("[terminal] unclaimed event for object {}: {:?}", object_id, event);
-			continue;
-		}
-
-		// The window may swallow the event (e.g. a buffer release while still waiting on the frame callback).
-		let Some(app_event) = app.handle_event(object_id, &event).expect("failed to handle app event") else {
-			continue;
-		};
-
-		match app_event {
-			qui::AppEvent::Keyboard {
-				#[allow(unused_variables)]
-				keycode,
-				pressed,
-				keysym,
-			} if pressed
-				&& let Some(keysym) = keysym
-				&& let Some(keycode) = keysym.to_utf32() =>
-			{
-				let mut c = char::from_u32(keycode).unwrap_or('\0');
-				if keycode == 0x08 {
-					c = '\u{7f}'; // Backspace should send DEL for terminal compatibility.
+		match app.poll(&[&pty.master]).expect("failed to poll app events") {
+			Pollable::None => {}
+			Pollable::UserFd(_) => {
+				let mut input_buf = [0u8; 1024];
+				let n = match nix::unistd::read(read_fd, &mut input_buf) {
+					Ok(n) => n,
+					Err(_) => {
+						break;
+					}
+				};
+				if n == 0 {
+					break; // EOF
 				}
-				let mut bytes = [0u8; 4];
-				let len = c.encode_utf8(&mut bytes).len();
-				write(pty.master.as_raw_fd(), &bytes[..len]).expect("failed to write to pty master");
+				let input = &input_buf[..n];
+				state.lock().unwrap().handle_input(input);
 			}
-			qui::AppEvent::RenderReady => {
-				render_ready = true;
+			Pollable::WidgetEvent(object_id, event) => {
+				if !app.is_event_for(object_id) {
+					eprintln!("[terminal] unclaimed event for object {}: {:?}", object_id, event);
+					continue;
+				}
+
+				// The window may swallow the event (e.g. a buffer release while still waiting on the frame callback).
+				let Some(app_event) = app.handle_event(object_id, &event).expect("failed to handle app event") else {
+					continue;
+				};
+
+				match app_event {
+					qui::AppEvent::Keyboard {
+						#[allow(unused_variables)]
+						keycode,
+						pressed,
+						keysym,
+					} if pressed
+						&& let Some(keysym) = keysym
+						&& let Some(keycode) = keysym.to_utf32() =>
+					{
+						let mut c = char::from_u32(keycode).unwrap_or('\0');
+						if keycode == 0x08 {
+							c = '\u{7f}'; // Backspace should send DEL for terminal compatibility.
+						}
+						let mut bytes = [0u8; 4];
+						let len = c.encode_utf8(&mut bytes).len();
+						write(pty.master.as_raw_fd(), &bytes[..len]).expect("failed to write to pty master");
+					}
+					qui::AppEvent::RenderReady => {
+						render_ready = true;
+					}
+					qui::AppEvent::Close => break,
+					_ => {}
+				}
 			}
-			qui::AppEvent::Close => break,
-			_ => {}
 		}
 
 		if app.needs_render() && render_ready {

@@ -1,4 +1,6 @@
-use std::{io, time::Duration};
+use std::{io, os::fd::AsFd};
+
+use nix::poll::{PollFd, PollFlags, poll};
 
 use crate::{AppEvent, Scene, TopBar, TopBarEvent, Widget, WidgetHandle, Window, context::ContextEvent};
 
@@ -24,14 +26,37 @@ impl App {
 		self.scene.needs_render()
 	}
 
-	pub fn poll(&mut self, timeout: Option<Duration>) -> io::Result<Option<(u32, ContextEvent)>> {
-		let self_timeout = self.scene.next_wakeup();
-		let timeout = match (timeout, self_timeout) {
-			(None, None) => None,
-			(Some(a), None) | (None, Some(a)) => Some(a),
-			(Some(a), Some(b)) => Some(a.min(b)),
-		};
-		self.window.poll(timeout)
+	pub fn poll<Fd: AsFd>(&mut self, user_fds: &[Fd]) -> io::Result<Pollable> {
+		let timeout = self.scene.next_wakeup();
+
+		let fd = self.window.fd();
+		let mut fds = vec![PollFd::new(&fd, PollFlags::POLLIN)];
+
+		fds.extend(user_fds.iter().map(|f| PollFd::new(f, PollFlags::POLLIN)));
+
+		let timeout = timeout.map(|t| t.as_micros().div_ceil(1000) as i32).unwrap_or(-1);
+
+		let n_ready = poll(&mut fds, timeout)?;
+		if n_ready == 0 {
+			return Ok(Pollable::None);
+		}
+
+		if fds[0].any().unwrap_or_default() {
+			// We have a window event
+			let window_event = self.window.poll(None)?;
+			return Ok(match window_event {
+				Some((idx, ev)) => Pollable::WidgetEvent(idx, ev),
+				None => Pollable::None,
+			});
+		}
+
+		// We have an event on a user supplied fd
+		let first_triggered_fd = fds[1..]
+			.iter()
+			.position(|f| f.any().unwrap_or_default())
+			.expect("failed to find any triggered fd");
+
+		Ok(Pollable::UserFd(first_triggered_fd))
 	}
 
 	pub fn is_event_for(&self, id: u32) -> bool {
@@ -63,4 +88,10 @@ impl App {
 
 		Ok(())
 	}
+}
+
+pub enum Pollable {
+	None,
+	WidgetEvent(u32, ContextEvent),
+	UserFd(usize),
 }

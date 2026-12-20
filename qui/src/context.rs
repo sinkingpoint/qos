@@ -80,17 +80,16 @@ impl WaylandContext {
 	}
 
 	pub fn poll(&mut self, timeout: Option<Duration>) -> io::Result<Option<(u32, ContextEvent)>> {
-		loop {
-			if let Some(item) = self.try_poll()? {
-				return Ok(Some(item));
-			}
-			// No data in queues and nothing on socket — block until data arrives.
-			let Some(packet) = self.conn.recv_packet_timeout(timeout)? else {
-				return Ok(None);
-			};
-
-			self.route_packet(packet)?;
+		if let Some(item) = self.try_poll()? {
+			return Ok(Some(item));
 		}
+		// No data in queues and nothing on socket — block until data arrives.
+		let Some(packet) = self.conn.recv_packet_timeout(timeout)? else {
+			return Ok(None);
+		};
+
+		self.route_packet(packet)?;
+		self.try_poll()
 	}
 
 	/// Non-blocking variant: returns `None` if no event is ready right now.

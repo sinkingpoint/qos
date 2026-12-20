@@ -11,7 +11,7 @@ mod widgets;
 mod window;
 mod xkb;
 
-pub use app::App;
+pub use app::{App, Pollable};
 pub use canvas::Canvas;
 pub use context::WaylandContext;
 pub use layer_surface::*;
