@@ -1,4 +1,4 @@
-use std::any::Any;
+use std::{any::Any, time::Duration};
 
 use crate::{AppEvent, canvas::Canvas};
 
@@ -14,6 +14,13 @@ pub trait Widget {
 	fn handle_event(&mut self, event: &AppEvent) -> Vec<Self::Event>;
 	fn render(&mut self, canvas: &mut Canvas);
 	fn size_hint(&self) -> (i32, i32);
+	fn needs_render(&self) -> bool;
+
+	// Returns how long until the next main loop should wake up to handle
+	// this component.
+	fn next_wakeup(&self) -> Option<Duration> {
+		None
+	}
 }
 
 /// Type-erased wrapper so Scene can hold heterogeneous widgets in a Vec.
@@ -21,6 +28,8 @@ pub(crate) trait AnyWidget {
 	fn handle_event_any(&mut self, event: &AppEvent) -> Vec<Box<dyn Any>>;
 	fn render(&mut self, canvas: &mut Canvas);
 	fn size_hint(&self) -> (i32, i32);
+	fn next_wakeup(&self) -> Option<Duration>;
+	fn needs_render(&self) -> bool;
 }
 
 impl<W: Widget> AnyWidget for W {
@@ -36,5 +45,13 @@ impl<W: Widget> AnyWidget for W {
 
 	fn size_hint(&self) -> (i32, i32) {
 		<Self as Widget>::size_hint(self)
+	}
+
+	fn next_wakeup(&self) -> Option<Duration> {
+		<Self as Widget>::next_wakeup(self)
+	}
+
+	fn needs_render(&self) -> bool {
+		<Self as Widget>::needs_render(self)
 	}
 }

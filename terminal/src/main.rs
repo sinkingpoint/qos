@@ -33,6 +33,7 @@ fn main() {
 	let requested_height = char_height * 24;
 
 	let mut app = qui::App::new("qsh".to_string(), requested_width, requested_height).expect("failed to create app");
+	let mut render_ready = false;
 	let state = Arc::new(Mutex::new(TerminalState::new(80, 24)));
 	let terminal = Terminal::new(Arc::clone(&state));
 	app.set_content(ScrollView::new(terminal));
@@ -66,6 +67,12 @@ fn main() {
 		}
 
 		let Some((object_id, event)) = app.poll(None).expect("failed to poll app events") else {
+			// We hit a timeout. Something needs to be rerendered.
+			if render_ready && app.needs_render() {
+				app.render().expect("failed to render app");
+				render_ready = false;
+			}
+
 			continue;
 		};
 
@@ -98,10 +105,15 @@ fn main() {
 				write(pty.master.as_raw_fd(), &bytes[..len]).expect("failed to write to pty master");
 			}
 			qui::AppEvent::RenderReady => {
-				app.render().expect("failed to render app");
+				render_ready = true;
 			}
 			qui::AppEvent::Close => break,
 			_ => {}
+		}
+
+		if app.needs_render() && render_ready {
+			app.render().expect("failed to render app");
+			render_ready = false;
 		}
 	}
 }

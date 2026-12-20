@@ -20,7 +20,17 @@ impl App {
 		self.scene.add_widget(widget, 0, TopBar::HEIGHT)
 	}
 
+	pub fn needs_render(&self) -> bool {
+		self.scene.needs_render()
+	}
+
 	pub fn poll(&mut self, timeout: Option<Duration>) -> io::Result<Option<(u32, ContextEvent)>> {
+		let self_timeout = self.scene.next_wakeup();
+		let timeout = match (timeout, self_timeout) {
+			(None, None) => None,
+			(Some(a), None) | (None, Some(a)) => Some(a),
+			(Some(a), Some(b)) => Some(a.min(b)),
+		};
 		self.window.poll(timeout)
 	}
 

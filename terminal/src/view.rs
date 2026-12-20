@@ -1,6 +1,7 @@
 use std::{
 	io::{self, Cursor},
 	sync::{Arc, Mutex},
+	time::{Duration, Instant},
 };
 
 use escapes::{ANSIEscapeSequence, AnsiParserError};
@@ -28,15 +29,16 @@ impl Cell {
 	}
 }
 
+const CURSOR_BLINK_MILLIS: u128 = 500;
+
 pub struct TerminalState {
 	decoder: UTF8Decoder,
 
 	// The position, in cells, of the cursor relative to the top of the contents.
 	cursor_position: (usize, usize),
 
-	// The time indicating the last time a key was pressed, used to debounce
-	// the terminal blink.
-	last_key_press_time: Option<std::time::Instant>,
+	// The last time we blinked the cursor.
+	last_toggle_time: Instant,
 
 	// The start of an escape sequence that has just been pressed, if they have.
 	partial_escape: Option<Vec<u8>>,
@@ -52,6 +54,8 @@ pub struct TerminalState {
 	current_fg_color: u32,
 	current_bg_color: u32,
 	cursor_visible: bool,
+	cursor_flash_on: bool,
+	needs_render: bool,
 }
 
 impl TerminalState {
@@ -59,7 +63,6 @@ impl TerminalState {
 		Self {
 			decoder: UTF8Decoder::new(),
 			cursor_position: (0, 0),
-			last_key_press_time: None,
 			partial_escape: None,
 			contents: vec![vec![Cell::blank(); cols]; rows],
 			scroll_position: 0,
@@ -67,11 +70,19 @@ impl TerminalState {
 			current_fg_color: 0xFFFFFFFF,
 			current_bg_color: 0xFF000000,
 			cursor_visible: true,
+			needs_render: false,
+			cursor_flash_on: true,
+			last_toggle_time: Instant::now(),
 		}
 	}
 
+	fn on_change_chars(&mut self) {
+		self.needs_render = true;
+		self.cursor_flash_on = true;
+		self.last_toggle_time = Instant::now();
+	}
+
 	pub fn handle_input(&mut self, input: &[u8]) {
-		self.last_key_press_time = Some(std::time::Instant::now());
 		self.decoder.push_bytes(input);
 		while let Some(byte) = self.decoder.peek_next_byte() {
 			if let Some(escape) = self.partial_escape.as_mut() {
@@ -81,6 +92,7 @@ impl TerminalState {
 					Ok(seq) => {
 						self.handle_escape(seq);
 						self.partial_escape = None;
+						self.on_change_chars();
 					}
 					Err(AnsiParserError::IO(e)) if e.kind() == io::ErrorKind::UnexpectedEof => {
 						// Wait for more bytes to complete the escape sequence
@@ -95,15 +107,19 @@ impl TerminalState {
 			} else if byte == b'\x1b' {
 				self.decoder.next_byte(); // Consume the escape character
 				self.partial_escape = Some(vec![]);
+				self.on_change_chars();
 			} else if byte == b'\n' {
 				self.decoder.next_byte(); // Consume the newline
 				self.cursor_position.0 = 0;
 				self.move_cursor_y(self.cursor_position.1 + 1);
+				self.on_change_chars();
 			} else if byte == b'\r' {
 				self.decoder.next_byte(); // Consume the carriage return
 				self.cursor_position.0 = 0;
+				self.on_change_chars();
 			} else if let Some(ch) = self.decoder.next_char() {
 				self.push_char(ch);
+				self.on_change_chars();
 			} else {
 				break; // Wait for more bytes to form a complete character
 			}
@@ -262,18 +278,39 @@ impl Widget for Terminal {
 		Vec::new()
 	}
 
-	fn render(&mut self, canvas: &mut qui::Canvas) {
+	fn next_wakeup(&self) -> Option<std::time::Duration> {
 		let state = self.state.lock().unwrap();
+		if !state.cursor_visible {
+			return None;
+		}
+
+		let time_since_last_blink = (Instant::now() - state.last_toggle_time).as_millis();
+		if time_since_last_blink >= CURSOR_BLINK_MILLIS {
+			return Some(Duration::ZERO);
+		}
+
+		Some(Duration::from_millis(
+			(CURSOR_BLINK_MILLIS - time_since_last_blink) as u64,
+		))
+	}
+
+	fn needs_render(&self) -> bool {
+		let state = self.state.lock().unwrap();
+		state.needs_render || (Instant::now() - state.last_toggle_time).as_millis() >= CURSOR_BLINK_MILLIS
+	}
+
+	fn render(&mut self, canvas: &mut qui::Canvas) {
+		let mut state = self.state.lock().unwrap();
 		let (char_width, char_height) = self.font.measure_text("a");
 		let font_descent = self.font.font_descent.unwrap_or(0);
 		canvas.fill_rect(0, 0, canvas.width, canvas.height, 0xFF000000);
-		let cursor_flash_on = (std::time::SystemTime::now()
-			.duration_since(std::time::UNIX_EPOCH)
-			.unwrap()
-			.as_millis()
-			/ 500)
-			.is_multiple_of(2)
-			|| state.last_key_press_time.is_some_and(|t| t.elapsed().as_millis() < 500);
+		let cursor_flash_changed = (Instant::now() - state.last_toggle_time).as_millis() >= CURSOR_BLINK_MILLIS;
+
+		if cursor_flash_changed {
+			state.cursor_flash_on = !state.cursor_flash_on;
+			state.last_toggle_time = Instant::now();
+		}
+
 		for (y, row) in state
 			.contents
 			.iter()
@@ -301,7 +338,7 @@ impl Widget for Terminal {
 		}
 
 		if state.cursor_visible {
-			let cursor_flash_color = if cursor_flash_on { 0xFFFFFFFF } else { 0xFF000000 };
+			let cursor_flash_color = if state.cursor_flash_on { 0xFFFFFFFF } else { 0xFF000000 };
 			canvas.fill_rect(
 				state.cursor_position.0 as i32 * char_width,
 				(state.cursor_position.1) as i32 * char_height,
@@ -310,6 +347,8 @@ impl Widget for Terminal {
 				cursor_flash_color,
 			);
 		}
+
+		state.needs_render = false;
 	}
 
 	fn size_hint(&self) -> (i32, i32) {

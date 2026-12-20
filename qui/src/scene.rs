@@ -100,6 +100,14 @@ impl Widget for Scene {
 		std::mem::take(&mut self.pending)
 	}
 
+	fn next_wakeup(&self) -> Option<std::time::Duration> {
+		self.widgets.iter().filter_map(|w| w.widget.next_wakeup()).min()
+	}
+
+	fn needs_render(&self) -> bool {
+		self.widgets.iter().any(|w| w.widget.needs_render())
+	}
+
 	fn render(&mut self, canvas: &mut Canvas) {
 		let mut canvas = canvas.sub(0, 0, self.width, self.height);
 		for container in &mut self.widgets {

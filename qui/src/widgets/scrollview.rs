@@ -13,6 +13,7 @@ pub struct Scrollbar {
 	pub height: i32,
 	pub scroll_position: f32, // Fraction between 0.0 and 1.
 	pub start_drag_y: Option<i32>,
+	pub needs_rerender: bool,
 }
 
 impl Default for Scrollbar {
@@ -22,6 +23,7 @@ impl Default for Scrollbar {
 			height: 0,
 			scroll_position: 0.,
 			start_drag_y: None,
+			needs_rerender: false,
 		}
 	}
 }
@@ -85,6 +87,7 @@ impl Widget for Scrollbar {
 				// If we actually moved, then emit an event.
 				if (new_scroll_position - self.scroll_position).abs() > f32::EPSILON {
 					self.scroll_position = new_scroll_position;
+					self.needs_rerender = true;
 					return vec![ScrollBarEvent::ScrolledTo(self.scroll_position)];
 				}
 			}
@@ -100,10 +103,16 @@ impl Widget for Scrollbar {
 		if self.thumb_height > 0 && self.thumb_height <= self.height {
 			canvas.fill_rect(0, thumb_y, SCROLLBAR_WIDTH, self.thumb_height, 0xFFFF0000);
 		}
+
+		self.needs_rerender = false;
 	}
 
 	fn size_hint(&self) -> (i32, i32) {
 		(SCROLLBAR_WIDTH, self.height)
+	}
+
+	fn needs_render(&self) -> bool {
+		self.needs_rerender
 	}
 }
 
@@ -150,6 +159,14 @@ impl<W: Widget + ScrollTarget + 'static> Widget for ScrollView<W> {
 		}
 
 		self.widget.handle_event(event)
+	}
+
+	fn next_wakeup(&self) -> Option<std::time::Duration> {
+		self.widget.next_wakeup()
+	}
+
+	fn needs_render(&self) -> bool {
+		self.scrollbar.needs_render() || self.widget.needs_render()
 	}
 
 	fn render(&mut self, canvas: &mut crate::Canvas) {

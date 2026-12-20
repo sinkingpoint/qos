@@ -46,4 +46,8 @@ impl Widget for TopBar {
 	fn size_hint(&self) -> (i32, i32) {
 		(self.width, Self::HEIGHT)
 	}
+
+	fn needs_render(&self) -> bool {
+		false
+	}
 }
