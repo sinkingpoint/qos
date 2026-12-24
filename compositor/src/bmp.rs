@@ -39,7 +39,7 @@ impl BMPImage {
 
 		let mut cursor = Cursor::new(contents);
 		let header = BitmapHeader::read_from_with_endian(&mut cursor, bytestruct::Endian::Little)?;
-		if header.file_type != [b'B', b'M'] {
+		if header.file_type != *b"BM" {
 			return Err(io::Error::new(io::ErrorKind::InvalidData, "Not a BMP file"));
 		}
 
