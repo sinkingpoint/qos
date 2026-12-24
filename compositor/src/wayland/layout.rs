@@ -13,6 +13,19 @@ pub struct Rectangle {
 }
 
 impl Rectangle {
+	pub fn new(x: i32, y: i32, width: i32, height: i32) -> Self {
+		Self { x, y, width, height }
+	}
+
+	pub fn translate(&self, x: i32, y: i32) -> Rectangle {
+		Self {
+			x: self.x + x,
+			y: self.y + y,
+			width: self.width,
+			height: self.height,
+		}
+	}
+
 	pub fn intersect(&self, other: &Rectangle) -> Option<Rectangle> {
 		let x1 = self.x.max(other.x);
 		let y1 = self.y.max(other.y);
@@ -29,6 +42,25 @@ impl Rectangle {
 		} else {
 			None
 		}
+	}
+
+	pub fn area(&self) -> i32 {
+		self.width * self.height
+	}
+
+	// Returns the result of merging this rect with a new one, and a bool indicating
+	// if if was a "clean" merge - there is no pixel in the resulting rect that isn't in the source two.
+	pub fn union(&self, r: &Rectangle) -> (Rectangle, bool) {
+		let left = r.x.min(self.x);
+		let right = (r.x + r.width).max(self.x + self.width);
+		let top = r.y.min(self.y);
+		let bottom = (r.y + r.height).max(self.y + self.height);
+
+		let new_rect = Rectangle::new(left, top, right - left, bottom - top);
+		let intersection_size = self.intersect(r).map(|r| r.area()).unwrap_or(0);
+		let is_clean = self.area() + r.area() - intersection_size >= new_rect.area();
+
+		(new_rect, is_clean)
 	}
 }
 

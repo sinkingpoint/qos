@@ -1,15 +1,18 @@
 use std::{os::unix::net::UnixStream, sync::Arc};
 
 use nix::time::{ClockId, clock_gettime};
-use wayland::surface::FrameCallbackEvent;
 use wayland::surface::{AttachRequest, CommitRequest, DestroyRequest, FrameRequest};
+use wayland::surface::{DamageRequest, FrameCallbackEvent};
 use wayland::types::WaylandPayload;
 
+use crate::wayland::layout::Rectangle;
 use crate::wayland::types::{ClientEffect, Command, SubSystem, WaylandResult};
 
 pub struct Surface {
 	pub attached_buffer: Option<(u32, i32, i32)>,
+	pub attached_damage: Vec<Rectangle>,
 	pub pending_attached_buffer: Option<Option<(u32, i32, i32)>>,
+	pub pending_damage: Vec<Rectangle>,
 	pub last_blit_rect: Option<(i32, i32, i32, i32)>,
 	pub committed: bool,
 	pub blitted: bool,
@@ -33,6 +36,26 @@ impl Surface {
 			cached_height: 0,
 			pending_callbacks: Vec::new(),
 			role_id: None,
+			pending_damage: Vec::new(),
+			attached_damage: Vec::new(),
+		}
+	}
+
+	// Records that the given rect is damaged and needs a redraw.
+	pub fn record_damage(&mut self, rect: Rectangle) {
+		let mut can_replace_index = None;
+		for (i, existing_rect) in self.pending_damage.iter().enumerate() {
+			let (union, clean) = existing_rect.union(&rect);
+			if clean {
+				can_replace_index = Some((i, union));
+				break;
+			}
+		}
+
+		if let Some((i, union)) = can_replace_index {
+			self.pending_damage[i] = union;
+		} else {
+			self.pending_damage.push(rect);
 		}
 	}
 
@@ -58,6 +81,7 @@ wayland_interface!(Surface, SurfaceRequest {
 	AttachRequest::OPCODE => Attach(AttachRequest),
 	FrameRequest::OPCODE => Frame(FrameRequest),
 	CommitRequest::OPCODE => Commit(CommitRequest),
+	DamageRequest::OPCODE => Damage(DamageRequest)
 });
 
 impl Command<Surface> for DestroyRequest {
@@ -83,6 +107,9 @@ impl Command<Surface> for CommitRequest {
 			surface.attached_buffer = pending;
 		}
 
+		surface.attached_damage.append(&mut surface.pending_damage);
+		surface.pending_damage.clear();
+
 		if surface.attached_buffer.is_some() {
 			surface.committed = true;
 		} else {
@@ -102,6 +129,13 @@ impl Command<Surface> for CommitRequest {
 impl Command<Surface> for FrameRequest {
 	fn handle(self, _connection: &Arc<UnixStream>, surface: &mut Surface) -> WaylandResult<Option<ClientEffect>> {
 		surface.pending_callbacks.push(self.callback_id);
+		Ok(None)
+	}
+}
+
+impl Command<Surface> for DamageRequest {
+	fn handle(self, _connection: &Arc<UnixStream>, surface: &mut Surface) -> WaylandResult<Option<ClientEffect>> {
+		surface.record_damage(Rectangle::new(self.x, self.y, self.width, self.height));
 		Ok(None)
 	}
 }
