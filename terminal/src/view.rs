@@ -243,15 +243,23 @@ impl TerminalState {
 }
 
 fn color_code_to_rgb(code: u8) -> u32 {
+	const COL_BLACK: u32 = 0x000000;
+	const COL_RED: u32 = 0x800000;
+	const COL_GREEN: u32 = 0x008000;
+	const COL_YELLOW: u32 = 0x808000;
+	const COL_BLUE: u32 = 0x000080;
+	const COL_MAGENTA: u32 = 0x800080;
+	const COL_CYAN: u32 = 0x008080;
+	const COL_WHITE: u32 = 0xC0C0C0;
 	match code {
-		0 => 0x000000,                                       // Black
-		1 => 0x800000,                                       // Red
-		2 => 0x008000,                                       // Green
-		3 => 0x808000,                                       // Yellow
-		4 => 0x000080,                                       // Blue
-		5 => 0x800080,                                       // Magenta
-		6 => 0x008080,                                       // Cyan
-		7 => 0xC0C0C0,                                       // White
+		0 => COL_BLACK,                                      // Black
+		1 => COL_RED,                                        // Red
+		2 => COL_GREEN,                                      // Green
+		3 => COL_YELLOW,                                     // Yellow
+		4 => COL_BLUE,                                       // Blue
+		5 => COL_MAGENTA,                                    // Magenta
+		6 => COL_CYAN,                                       // Cyan
+		7 => COL_WHITE,                                      // White
 		8..=15 => 0x808080 + ((code as u32 - 8) * 0x202020), // Bright variants
 		_ => 0,
 	}
