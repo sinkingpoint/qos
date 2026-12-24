@@ -17,7 +17,7 @@ mod xdg_toplevel;
 mod xdg_wm_base;
 mod zwlr_layer_shell_v1;
 
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, mem::take, rc::Rc};
 
 pub use output::DisplayGeometry;
 pub use types::WaylandPacket;
@@ -28,8 +28,9 @@ use crate::{
 	events::wayland::WaylandEvent,
 	keyboard::KeyEvent,
 	wayland::{
+		layout::Rectangle,
 		pointer::{ButtonCode, ButtonEvent, ButtonState},
-		types::Client,
+		types::{Client, SubsystemType},
 	},
 };
 
@@ -50,6 +51,7 @@ pub struct WaylandCompositor {
 	pub keyboard: crate::keyboard::Keyboard,
 	pub serial: u32,
 	scene: Vec<SceneEntry>,
+	global_damage: Vec<Rectangle>,
 }
 
 impl WaylandCompositor {
@@ -65,10 +67,20 @@ impl WaylandCompositor {
 			keyboard: crate::keyboard::Keyboard::new(),
 			serial: 1,
 			scene: Vec::new(),
+			global_damage: Vec::new(),
 		}
 	}
 
 	pub fn handle_client_disconnect(&mut self, client_id: u32) {
+		// Find every window that belonged to the client and mark it damaged.
+		if let Some(client) = self.clients.get(&client_id) {
+			for entry in self.scene.iter().filter(|e| e.client_id == client_id) {
+				if let Some((w, h)) = client.surface_size(entry.surface_id) {
+					self.global_damage.push(Rectangle::new(entry.x, entry.y, w, h));
+				}
+			}
+		}
+
 		self.clients.remove(&client_id);
 		self.scene.retain(|entry| entry.client_id != client_id);
 		if let Some((hovered_client_id, _)) = self.hovered_window
@@ -84,10 +96,39 @@ impl WaylandCompositor {
 	}
 
 	pub fn repaint(&mut self, framebuffer: &mut VideoBuffer) {
-		framebuffer.clear_rect(0, 0, framebuffer.width, framebuffer.height, 0);
 		for entry in &self.scene {
 			if let Some(client) = self.clients.get_mut(&entry.client_id) {
-				client.blit_surface(entry.surface_id, entry.x, entry.y, framebuffer);
+				client.update_surface_cache(entry.surface_id);
+			}
+		}
+
+		let mut damage = Vec::new();
+		for entry in &self.scene {
+			if let Some(client) = self.clients.get_mut(&entry.client_id)
+				&& let Some(SubsystemType::Surface(s)) = client.objects.get_mut(&entry.surface_id)
+			{
+				damage.extend(
+					take(&mut s.attached_damage)
+						.iter()
+						.map(|r| r.translate(entry.x, entry.y)),
+				);
+			}
+		}
+
+		damage.append(&mut take(&mut self.global_damage));
+
+		for rect in damage {
+			framebuffer.clear_rect(rect.x, rect.y, rect.width as u32, rect.height as u32, 0xFFFFFFFF);
+			for entry in &self.scene {
+				if let Some(client) = self.clients.get_mut(&entry.client_id) {
+					client.blit_surface(entry.surface_id, entry.x, entry.y, Some(rect), framebuffer);
+				}
+			}
+		}
+
+		for entry in &self.scene {
+			if let Some(client) = self.clients.get_mut(&entry.client_id) {
+				client.send_frame_callbacks(entry.surface_id);
 			}
 		}
 	}
@@ -112,22 +153,30 @@ impl WaylandCompositor {
 					.map(|(client_id, _)| *client_id);
 
 				if let Some(dragging_window_id) = dragging_window {
-					let mut dragged_surface_position: Option<(u32, i32, i32)> = None;
+					let mut dragged_surface = None;
+					let mut dragged_surface_position: Option<(i32, i32)> = None;
+					let mut surface_size: Option<(i32, i32)> = None;
 					if let Some(client) = self.clients.get_mut(&dragging_window_id) {
 						client.handle_drag(x, y).unwrap();
-						if let Some(dragged_surface_id) = client.dragging_surface_id()
-							&& let Some((surface_x, surface_y)) = client.surface_origin(dragged_surface_id)
-						{
-							dragged_surface_position = Some((dragged_surface_id, surface_x, surface_y));
+						if let Some(dragged_surface_id) = client.dragging_surface_id() {
+							dragged_surface = Some(dragged_surface_id);
+							dragged_surface_position = client.surface_origin(dragged_surface_id);
+							surface_size = client.surface_size(dragged_surface_id);
 						}
 					}
 
-					if let Some((surface_id, surface_x, surface_y)) = dragged_surface_position
+					if let Some((surface_x, surface_y)) = dragged_surface_position
+						&& let Some(surface_id) = dragged_surface
+						&& let Some(size) = surface_size
 						&& let Some(entry) = self
 							.scene
 							.iter_mut()
 							.find(|entry| entry.client_id == dragging_window_id && entry.surface_id == surface_id)
 					{
+						self.global_damage
+							.push(Rectangle::new(entry.x, entry.y, size.0, size.1));
+						self.global_damage
+							.push(Rectangle::new(surface_x, surface_y, size.0, size.1));
 						entry.x = surface_x;
 						entry.y = surface_y;
 					}
@@ -251,6 +300,16 @@ impl WaylandCompositor {
 				);
 			}
 			Ok(Some(CompositorClientEvent::CloseWindow(surface_id))) => {
+				// Mark the old window as damaged so we remove it.
+				if let Some(entry) = self
+					.scene
+					.iter()
+					.find(|e| e.client_id == event.client_id && e.surface_id == surface_id)
+					&& let Some((w, h)) = client.surface_size(entry.surface_id)
+				{
+					self.global_damage.push(Rectangle::new(entry.x, entry.y, w, h));
+				}
+
 				self.scene
 					.retain(|entry| !(entry.client_id == event.client_id && entry.surface_id == surface_id));
 			}

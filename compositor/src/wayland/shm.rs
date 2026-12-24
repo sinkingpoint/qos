@@ -3,12 +3,9 @@ use std::{num::NonZeroUsize, os::unix::net::UnixStream, sync::Arc};
 use wayland::shm::CreatePoolRequest;
 use wayland::shm_pool::CreateBufferRequest;
 
-use crate::{
-	VideoBuffer,
-	wayland::{
-		buffer::Buffer,
-		types::{ClientEffect, Command, SubSystem, SubsystemType, WaylandResult, WithFd},
-	},
+use crate::wayland::{
+	buffer::Buffer,
+	types::{ClientEffect, Command, SubSystem, SubsystemType, WaylandResult, WithFd},
 };
 
 pub struct SharedMemory;
@@ -58,51 +55,6 @@ impl SubSystem for SharedMemoryPool {
 impl SharedMemoryPool {
 	pub fn new(pool_id: u32, size: u32, ptr: *mut u8) -> Self {
 		Self { pool_id, size, ptr }
-	}
-
-	pub fn blit_onto(&self, buffer: &Buffer, framebuffer: &mut VideoBuffer, x: i32, y: i32) {
-		if buffer.offset < 0 {
-			eprintln!("blit_onto: negative buffer offset {}", buffer.offset);
-			return;
-		}
-		let end = (buffer.offset as u64).saturating_add((buffer.height as u64).saturating_mul(buffer.stride as u64));
-		if end > self.size as u64 {
-			eprintln!(
-				"blit_onto: buffer region ({} bytes) exceeds pool size ({})",
-				end, self.size
-			);
-			return;
-		}
-
-		// Clip to framebuffer bounds
-		let src_stride_pixels = buffer.stride / 4;
-		let clip_x = x.max(0);
-		let clip_y = y.max(0);
-		let clip_x2 = (x + buffer.width).min(framebuffer.width as i32);
-		let clip_y2 = (y + buffer.height).min(framebuffer.height as i32);
-		if clip_x2 <= clip_x || clip_y2 <= clip_y {
-			return;
-		}
-
-		// Offset into source to skip the clipped rows/columns
-		let src_skip_x = (clip_x - x) as usize;
-		let src_skip_y = (clip_y - y) as usize;
-		let src = unsafe {
-			(self.ptr.add(buffer.offset as usize) as *const u32)
-				// skip rows
-				.add(src_skip_y * src_stride_pixels as usize)
-				// skip columns
-				.add(src_skip_x)
-		};
-
-		framebuffer.blit_and_mark_dirty(
-			src,
-			src_stride_pixels as u32,
-			clip_x as u32,
-			clip_y as u32,
-			(clip_x2 - clip_x) as u32,
-			(clip_y2 - clip_y) as u32,
-		);
 	}
 }
 

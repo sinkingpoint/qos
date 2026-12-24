@@ -353,7 +353,19 @@ impl VideoBuffer {
 		self.damaged.push((x, y, width, height));
 	}
 
-	pub fn clear_rect(&mut self, x: u32, y: u32, width: u32, height: u32, color: u32) {
+	pub fn clear_rect(&mut self, x: i32, y: i32, width: u32, height: u32, color: u32) {
+		// Clip to the framebuffer by edges, so clamping the origin also shrinks the size.
+		let x1 = (x as i64).max(0);
+		let y1 = (y as i64).max(0);
+		let x2 = (x as i64 + width as i64).min(self.width as i64);
+		let y2 = (y as i64 + height as i64).min(self.height as i64);
+		if x2 <= x1 || y2 <= y1 {
+			// Entirely off-screen.
+			return;
+		}
+
+		let (x, y) = (x1 as u32, y1 as u32);
+		let (width, height) = ((x2 - x1) as u32, (y2 - y1) as u32);
 		for row in 0..height {
 			unsafe {
 				let row_start = self.pixels.add(((y + row) * self.pitch + x) as usize);

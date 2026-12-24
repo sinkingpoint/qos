@@ -140,92 +140,123 @@ impl Client {
 		}
 	}
 
-	pub fn blit_surface(&mut self, surface_id: u32, x: i32, y: i32, framebuffer: &mut VideoBuffer) {
-		let mut blitted_rects: Option<(u32, i32, i32, i32, i32)> = None; // (surface_id, x, y, width, height)
-		let mut cache_updates: Option<(u32, Vec<u32>, i32, i32)> = None;
+	// Copies a newly committed buffer into the surface's cached pixels and releases it back to the
+	// client. Does nothing if the current commit has already been consumed.
+	pub fn update_surface_cache(&mut self, surface_id: u32) {
+		let mut cache_update: Option<(Vec<u32>, i32, i32)> = None;
 		let mut release_buffer_id: Option<u32> = None;
 		if let Some(SubsystemType::Surface(surface)) = self.objects.get(&surface_id)
 			&& surface.committed
+			&& !surface.blitted
 			&& let Some((buffer_id, _, _)) = surface.attached_buffer
 		{
-			let first_blit_after_commit = !surface.blitted;
+			let buffer = match self.objects.get(&buffer_id) {
+				Some(SubsystemType::Buffer(buffer)) => buffer,
+				_ => return,
+			};
 
-			if first_blit_after_commit {
-				let buffer = match self.objects.get(&buffer_id) {
-					Some(SubsystemType::Buffer(buffer)) => buffer,
-					_ => return,
-				};
+			let mem_pool = match self.objects.get(&buffer.pool_id) {
+				Some(SubsystemType::SharedMemoryPool(pool)) => pool,
+				_ => return,
+			};
 
-				let mem_pool = match self.objects.get(&buffer.pool_id) {
-					Some(SubsystemType::SharedMemoryPool(pool)) => pool,
-					_ => return,
-				};
+			release_buffer_id = Some(buffer_id);
 
-				blitted_rects = Some((surface_id, x, y, buffer.width, buffer.height));
-				mem_pool.blit_onto(buffer, framebuffer, x, y);
-				release_buffer_id = Some(buffer_id);
-
-				if buffer.offset >= 0 {
-					let stride_pixels = (buffer.stride / 4) as usize;
-					let width = buffer.width as usize;
-					let height = buffer.height as usize;
-					let mut pixels = vec![0u32; width * height];
-					let src_base = unsafe { (mem_pool.ptr.add(buffer.offset as usize)) as *const u32 };
-					for row in 0..height {
-						unsafe {
-							std::ptr::copy_nonoverlapping(
-								src_base.add(row * stride_pixels),
-								pixels.as_mut_ptr().add(row * width),
-								width,
-							);
-						}
+			if buffer.offset >= 0 {
+				let stride_pixels = (buffer.stride / 4) as usize;
+				let width = buffer.width as usize;
+				let height = buffer.height as usize;
+				let mut pixels = vec![0u32; width * height];
+				let src_base = unsafe { (mem_pool.ptr.add(buffer.offset as usize)) as *const u32 };
+				for row in 0..height {
+					unsafe {
+						std::ptr::copy_nonoverlapping(
+							src_base.add(row * stride_pixels),
+							pixels.as_mut_ptr().add(row * width),
+							width,
+						);
 					}
-					cache_updates = Some((surface_id, pixels, buffer.width, buffer.height));
 				}
-			} else {
-				if surface.cached_width <= 0 || surface.cached_height <= 0 || surface.cached_pixels.is_empty() {
-					return;
-				}
-
-				let clip_x = x.max(0);
-				let clip_y = y.max(0);
-				let clip_x2 = (x + surface.cached_width).min(framebuffer.width as i32);
-				let clip_y2 = (y + surface.cached_height).min(framebuffer.height as i32);
-				if clip_x2 <= clip_x || clip_y2 <= clip_y {
-					return;
-				}
-
-				let src_skip_x = (clip_x - x) as usize;
-				let src_skip_y = (clip_y - y) as usize;
-				let src_stride = surface.cached_width as usize;
-				let src = unsafe {
-					surface
-						.cached_pixels
-						.as_ptr()
-						.add(src_skip_y * src_stride)
-						.add(src_skip_x)
-				};
-
-				framebuffer.blit_and_mark_dirty(
-					src,
-					src_stride as u32,
-					clip_x as u32,
-					clip_y as u32,
-					(clip_x2 - clip_x) as u32,
-					(clip_y2 - clip_y) as u32,
-				);
-				blitted_rects = Some((surface_id, x, y, surface.cached_width, surface.cached_height));
+				cache_update = Some((pixels, buffer.width, buffer.height));
 			}
 		}
 
-		if let Some(SubsystemType::Surface(surface)) = self.objects.get_mut(&surface_id) {
-			surface.mark_blitted(&self.connection);
+		let Some(buffer_id) = release_buffer_id else {
+			return;
+		};
 
-			if let Some(buffer_id) = release_buffer_id
-				&& let Err(e) = ReleaseEvent.write_as_packet(buffer_id, &self.connection)
-			{
-				eprintln!("Failed to send wl_buffer.release packet: {}", e);
+		if let Some(SubsystemType::Surface(surface)) = self.objects.get_mut(&surface_id) {
+			// The commit has been consumed: later blits draw from the cache.
+			surface.blitted = true;
+			if let Some((pixels, width, height)) = cache_update {
+				surface.cached_pixels = pixels;
+				if width != surface.cached_width || height != surface.cached_height {
+					let w = width.max(surface.cached_width);
+					let h = height.max(surface.cached_height);
+					surface.attached_damage.push(Rectangle::new(0, 0, w, h));
+				}
+				surface.cached_width = width;
+				surface.cached_height = height;
 			}
+		}
+
+		if let Err(e) = ReleaseEvent.write_as_packet(buffer_id, &self.connection) {
+			eprintln!("Failed to send wl_buffer.release packet: {}", e);
+		}
+	}
+
+	pub fn blit_surface(
+		&mut self,
+		surface_id: u32,
+		x: i32,
+		y: i32,
+		clip: Option<Rectangle>,
+		framebuffer: &mut VideoBuffer,
+	) {
+		let mut blitted_rects: Option<(u32, i32, i32, i32, i32)> = None; // (surface_id, x, y, width, height)
+		if let Some(SubsystemType::Surface(surface)) = self.objects.get(&surface_id)
+			&& surface.committed
+			&& surface.attached_buffer.is_some()
+		{
+			if surface.cached_width <= 0 || surface.cached_height <= 0 || surface.cached_pixels.is_empty() {
+				return;
+			}
+
+			let Some(mut surface_clip) = Rectangle::new(x, y, surface.cached_width, surface.cached_height).intersect(
+				&Rectangle::new(0, 0, framebuffer.width as i32, framebuffer.height as i32),
+			) else {
+				// The window is off the screen entirely.
+				return;
+			};
+
+			if let Some(clip) = clip {
+				surface_clip = if let Some(c) = surface_clip.intersect(&clip) {
+					c
+				} else {
+					return;
+				}
+			}
+
+			let src_skip_x = (surface_clip.x - x) as usize;
+			let src_skip_y = (surface_clip.y - y) as usize;
+			let src_stride = surface.cached_width as usize;
+			let src = unsafe {
+				surface
+					.cached_pixels
+					.as_ptr()
+					.add(src_skip_y * src_stride)
+					.add(src_skip_x)
+			};
+
+			framebuffer.blit_and_mark_dirty(
+				src,
+				src_stride as u32,
+				surface_clip.x as u32,
+				surface_clip.y as u32,
+				surface_clip.width as u32,
+				surface_clip.height as u32,
+			);
+			blitted_rects = Some((surface_id, x, y, surface.cached_width, surface.cached_height));
 		}
 
 		if let Some((surface_id, x, y, width, height)) = blitted_rects
@@ -233,13 +264,11 @@ impl Client {
 		{
 			surface.last_blit_rect = Some((x, y, width, height));
 		}
+	}
 
-		if let Some((surface_id, pixels, width, height)) = cache_updates
-			&& let Some(SubsystemType::Surface(surface)) = self.objects.get_mut(&surface_id)
-		{
-			surface.cached_pixels = pixels;
-			surface.cached_width = width;
-			surface.cached_height = height;
+	pub fn send_frame_callbacks(&mut self, surface_id: u32) {
+		if let Some(SubsystemType::Surface(surface)) = self.objects.get_mut(&surface_id) {
+			surface.mark_blitted(&self.connection);
 		}
 	}
 
@@ -285,6 +314,15 @@ impl Client {
 					}
 				}
 			}
+		}
+
+		None
+	}
+
+	// Returns the size in (w, h) of the last blitted thing of the given surface id.
+	pub fn surface_size(&self, surface_id: u32) -> Option<(i32, i32)> {
+		if let Some(SubsystemType::Surface(s)) = self.objects.get(&surface_id) {
+			return Some((s.cached_width, s.cached_height));
 		}
 
 		None
