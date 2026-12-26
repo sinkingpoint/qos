@@ -86,6 +86,7 @@ impl TerminalState {
 		self.needs_render = true;
 		self.cursor_flash_on = true;
 		self.last_toggle_time = Instant::now();
+		self.view_top = self.screen_top;
 	}
 
 	pub fn handle_input(&mut self, input: &[u8]) {
@@ -289,6 +290,15 @@ impl ScrollTarget for Terminal {
 		let end = state.screen_top;
 		state.view_top = ((end as f32 * scroll_position).round() as usize).min(end);
 		state.needs_render = true;
+	}
+
+	fn scroll_position(&self) -> f32 {
+		let state = self.state.lock().unwrap();
+		if state.screen_top == 0 {
+			return 0.;
+		}
+
+		state.view_top as f32 / state.screen_top as f32
 	}
 }
 

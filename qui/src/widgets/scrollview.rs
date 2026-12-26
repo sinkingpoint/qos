@@ -132,6 +132,9 @@ pub trait ScrollTarget {
 
 	// Handles a scroll event, where scroll_position is 0 -> 1.
 	fn handle_scroll(&mut self, scroll_position: f32);
+
+	// Returns the current scroll position, used for moving the scrollbar from the target.
+	fn scroll_position(&self) -> f32;
 }
 
 pub struct ScrollView<W: Widget + ScrollTarget + 'static> {
@@ -182,6 +185,9 @@ impl<W: Widget + ScrollTarget + 'static> Widget for ScrollView<W> {
 	fn render(&mut self, canvas: &mut crate::Canvas) {
 		let (_, total_height) = self.widget.total_size();
 		self.scrollbar.recalculate_thumb_size(total_height as u32);
+		if self.scrollbar.start_drag_y.is_none() {
+			self.scrollbar.scroll_position = self.widget.scroll_position();
+		}
 		self.widget
 			.render(&mut canvas.sub(0, 0, self.width - SCROLLBAR_WIDTH, self.height));
 
