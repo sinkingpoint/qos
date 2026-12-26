@@ -5,6 +5,7 @@ pub mod display;
 pub mod keyboard;
 pub mod output;
 pub mod pointer;
+pub mod qos_window_style_v1;
 pub mod registry;
 pub mod seat;
 pub mod shm;
