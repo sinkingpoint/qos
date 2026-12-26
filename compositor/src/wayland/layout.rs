@@ -64,6 +64,11 @@ impl Rectangle {
 	}
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct WindowStyle {
+	pub corner_radius: u32,
+}
+
 pub trait Layout {
 	// Add a new window to this layout, returning any updated size / positions.
 	fn new_window(&mut self, id: u32, request: Rectangle) -> Vec<(u32, Rectangle)>;

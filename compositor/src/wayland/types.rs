@@ -20,7 +20,7 @@ use crate::{
 		compositor::Compositor,
 		display::Display,
 		keyboard::{KeyEnterCommand, KeyEventPacket, KeyLeaveCommand, Keyboard, ModifiersCommand},
-		layout::{Layout, Rectangle},
+		layout::{Layout, Rectangle, WindowStyle},
 		output::{DisplayGeometry, Output},
 		pointer::{ButtonEvent, Pointer},
 		qos_window_style_v1::{QosWindowStyleV1Shell, QosWindowStyleV1WindowShape},
@@ -214,6 +214,7 @@ impl Client {
 		clip: Option<Rectangle>,
 		framebuffer: &mut VideoBuffer,
 	) {
+		let window_style = self.window_style_for_surface(surface_id).unwrap_or_default();
 		let mut blitted_rects: Option<(u32, i32, i32, i32, i32)> = None; // (surface_id, x, y, width, height)
 		if let Some(SubsystemType::Surface(surface)) = self.objects.get(&surface_id)
 			&& surface.committed
@@ -238,25 +239,42 @@ impl Client {
 				}
 			}
 
-			let src_skip_x = (surface_clip.x - x) as usize;
-			let src_skip_y = (surface_clip.y - y) as usize;
-			let src_stride = surface.cached_width as usize;
-			let src = unsafe {
-				surface
-					.cached_pixels
-					.as_ptr()
-					.add(src_skip_y * src_stride)
-					.add(src_skip_x)
+			let width = surface.cached_width;
+			let height = surface.cached_height;
+			let src_stride = width as usize;
+			let pixels = surface.cached_pixels.as_ptr();
+
+			// Copies the part of `rect` (in screen coordinates) that falls inside `surface_clip`.
+			let mut blit = |rect: Rectangle| {
+				let Some(r) = rect.intersect(&surface_clip) else {
+					return;
+				};
+				let src = unsafe { pixels.add((r.y - y) as usize * src_stride).add((r.x - x) as usize) };
+				framebuffer.blit_and_mark_dirty(
+					src,
+					src_stride as u32,
+					r.x as u32,
+					r.y as u32,
+					r.width as u32,
+					r.height as u32,
+				);
 			};
 
-			framebuffer.blit_and_mark_dirty(
-				src,
-				src_stride as u32,
-				surface_clip.x as u32,
-				surface_clip.y as u32,
-				surface_clip.width as u32,
-				surface_clip.height as u32,
-			);
+			let radius = (window_style.corner_radius as i32).min(width.min(height) / 2);
+
+			// Everything between the top and bottom corner rows is full width, so copy it in one go.
+			blit(Rectangle::new(x, y + radius, width, height - 2 * radius));
+
+			// Each corner row is shortened at both ends by how far the curve is from the edge.
+			for row in (0..radius).chain(height - radius..height) {
+				let screen_y = y + row;
+				if screen_y < surface_clip.y || screen_y >= surface_clip.y + surface_clip.height {
+					continue;
+				}
+
+				let inset = corner_inset(row, height, radius);
+				blit(Rectangle::new(x + inset, screen_y, width - 2 * inset, 1));
+			}
 			blitted_rects = Some((surface_id, x, y, surface.cached_width, surface.cached_height));
 		}
 
@@ -620,6 +638,27 @@ impl Client {
 		}
 	}
 
+	fn window_style_for_surface(&self, surface_id: u32) -> Option<WindowStyle> {
+		// The toplevel points at its xdg_surface, not the wl_surface, so go through the surface's role.
+		let SubsystemType::Surface(surface) = self.objects.get(&surface_id)? else {
+			return None;
+		};
+		let xdg_surface_id = surface.role_id?;
+
+		let window_shape_id = self.objects.values().find_map(|s| match s {
+			SubsystemType::XdgTopLevel(tl) if tl.xdg_surface == xdg_surface_id => tl.window_shape_id,
+			_ => None,
+		})?;
+
+		if let SubsystemType::QosWindowStyleV1WindowShape(shape) = self.objects.get(&window_shape_id)? {
+			return Some(WindowStyle {
+				corner_radius: shape.corner_radius,
+			});
+		}
+
+		None
+	}
+
 	pub fn handle_event(
 		&mut self,
 		command: WaylandPacket,
@@ -809,6 +848,23 @@ impl Client {
 		}
 		Ok(None)
 	}
+}
+
+// How many pixels to skip at each end of `row` (counted from the window's top) so the corners
+// are rounded with `radius`. Rows outside the top and bottom `radius` rows have no inset.
+fn corner_inset(row: i32, height: i32, radius: i32) -> i32 {
+	let dy = if row < radius {
+		radius - row
+	} else if row >= height - radius {
+		row - (height - 1 - radius)
+	} else {
+		return 0;
+	};
+
+	// Same curve as qui's fill_rounded_rectangle: the furthest x inside the circle for this row.
+	let limit = (radius * radius + radius - 1 - dy * dy).max(0);
+	let dx = (limit as f64).sqrt() as i32;
+	radius - dx
 }
 
 subsystem_type! {
