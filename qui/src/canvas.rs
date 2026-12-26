@@ -43,38 +43,23 @@ impl<'a> Canvas<'a> {
 
 	// Fills the given rect with the given color.
 	pub fn fill_rect(&mut self, r: Rect, color: Color) {
-		let x2 = (r.x + r.width).min(self.width);
-		let y2 = (r.y + r.height).min(self.height);
-		for j in r.y.max(0)..y2.max(0) {
-			for i in r.x.max(0)..x2.max(0) {
-				(*self.pixels)[(j * self.stride + i) as usize] = color.as_raw();
+		// Clip once, so the pixels we draw and the damage we record are the same rect.
+		let Some(r) = r.intersection(&self.bounds()) else {
+			return;
+		};
+
+		for j in r.y..r.y + r.height {
+			let start = (j * self.stride) as usize;
+			for i in r.x..r.x + r.width {
+				self.pixels[start + i as usize] = color.as_raw();
 			}
 		}
 		self.record_damage(r);
 	}
 
-	fn record_damage(&mut self, r: Rect) {
-		// Check whether we can merge this new rect into an existing one, or if we can extend an existing one
-		let Some(new_rect) = Rect::new(r.x + self.x_offset, r.y + self.y_offset, r.width, r.height)
-			.intersection(&Rect::new(self.x_offset, self.y_offset, self.width, self.height))
-		else {
-			return;
-		};
-
-		let mut can_replace_index = None;
-		for (i, existing_rect) in self.damage.iter().enumerate() {
-			let (union, clean) = existing_rect.union(&new_rect);
-			if clean {
-				can_replace_index = Some((i, union));
-				break;
-			}
-		}
-
-		if let Some((i, union)) = can_replace_index {
-			self.damage[i] = union;
-		} else {
-			self.damage.push(new_rect);
-		}
+	// The area of this canvas, in its own coordinates.
+	pub fn bounds(&self) -> Rect {
+		Rect::new(0, 0, self.width, self.height)
 	}
 
 	pub fn set_pixel(&mut self, x: i32, y: i32, color: Color) {
@@ -113,6 +98,30 @@ impl<'a> Canvas<'a> {
 			y0 + self.y_offset,
 			self.damage,
 		)
+	}
+
+	fn record_damage(&mut self, r: Rect) {
+		// Check whether we can merge this new rect into an existing one, or if we can extend an existing one
+		let Some(new_rect) = Rect::new(r.x + self.x_offset, r.y + self.y_offset, r.width, r.height)
+			.intersection(&Rect::new(self.x_offset, self.y_offset, self.width, self.height))
+		else {
+			return;
+		};
+
+		let mut can_replace_index = None;
+		for (i, existing_rect) in self.damage.iter().enumerate() {
+			let (union, clean) = existing_rect.union(&new_rect);
+			if clean {
+				can_replace_index = Some((i, union));
+				break;
+			}
+		}
+
+		if let Some((i, union)) = can_replace_index {
+			self.damage[i] = union;
+		} else {
+			self.damage.push(new_rect);
+		}
 	}
 }
 
