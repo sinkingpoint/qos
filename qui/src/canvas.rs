@@ -57,6 +57,41 @@ impl<'a> Canvas<'a> {
 		self.record_damage(r);
 	}
 
+	pub fn fill_rounded_rectangle(&mut self, r: Rect, radius: u32, color: Color) {
+		let shortest_side = r.height.min(r.width) as u32;
+		let radius = radius.min(shortest_side / 2);
+
+		// The corners are worked out from the full rect, but we only touch the part that's on the canvas.
+		let Some(clipped) = r.intersection(&self.bounds()) else {
+			return;
+		};
+
+		for j in clipped.y..clipped.y + clipped.height {
+			let start = (j * self.stride) as usize;
+			let inset = if radius > 0 {
+				let offset = (j - r.y) as u32;
+				let dy = if offset < radius {
+					radius - offset
+				} else {
+					offset.saturating_sub((r.height as u32) - 1 - radius)
+				};
+
+				let limit = radius * radius + radius - 1 - dy * dy;
+				let dx = (limit as f64).sqrt() as u32;
+				radius - dx
+			} else {
+				0
+			};
+
+			for i in clipped.x..clipped.x + clipped.width {
+				if (i - r.x) as u32 >= inset && i - r.x < ((r.width as u32 - inset) as i32) {
+					self.pixels[start + i as usize] = color.as_raw();
+				}
+			}
+		}
+		self.record_damage(r);
+	}
+
 	// The area of this canvas, in its own coordinates.
 	pub fn bounds(&self) -> Rect {
 		Rect::new(0, 0, self.width, self.height)
