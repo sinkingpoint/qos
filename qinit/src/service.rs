@@ -278,15 +278,20 @@ impl ServiceManager {
 		}
 	}
 
-	/// Checks if there is a service running that satisfies the given service.
-	pub async fn is_running(&self, wants: &Service) -> bool {
+	/// Returns true if the given service has met its start conditions, so services that need it can start:
+	/// it is running, or it is a `done` service that has already exited successfully.
+	pub async fn is_satisfied(&self, wants: &Service) -> bool {
 		let services = self.services.lock().await;
 		for s in services.iter() {
 			if !s.matches(&wants.name, &wants.args) {
 				continue;
 			}
 
-			return matches!(s.state, ServiceState::Running(_));
+			return match s.state {
+				ServiceState::Running(_) => true,
+				ServiceState::Terminated(0) => s.start_mode == StartMode::Done,
+				_ => false,
+			};
 		}
 
 		false
@@ -302,29 +307,31 @@ impl ServiceManager {
 			}
 		}
 
+		// Hold the pending lock from the dependency check until the waiter is pushed. A dependency that
+		// becomes satisfied meanwhile has to wait for this lock before its start sweep runs, so the sweep
+		// either sees the waiter, or `is_satisfied` already saw the dependency as satisfied.
+		// Lock order is pending_services -> services; nothing takes them the other way round.
+		let mut pending_services = self.pending_services.lock().await;
+		if pending_services
+			.iter()
+			.any(|w| w.service.matches(&service.name, &service.args))
 		{
-			let pending_services = self.pending_services.lock().await;
-			if pending_services
-				.iter()
-				.any(|w| w.service.matches(&service.name, &service.args))
-			{
-				return;
-			}
+			return;
 		}
 
 		let mut unmet_dependencies = Vec::new();
 		for dep in dependencies.into_iter() {
-			if !self.is_running(&dep).await {
+			if !self.is_satisfied(&dep).await {
 				unmet_dependencies.push(dep);
 			}
 		}
 
 		if unmet_dependencies.is_empty() {
+			// `start` can trigger a start sweep, which takes the pending lock, so release it first.
+			drop(pending_services);
 			self.start(service).await;
 		} else {
-			let mut pending_services = self.pending_services.lock().await;
-			let watcher = ServiceWaiter::new(service, unmet_dependencies);
-			pending_services.push(watcher);
+			pending_services.push(ServiceWaiter::new(service, unmet_dependencies));
 		}
 	}
 
