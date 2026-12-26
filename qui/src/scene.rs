@@ -49,9 +49,10 @@ impl Scene {
 
 	pub fn add_widget<W: Widget + 'static>(&mut self, mut widget: W, x: i32, y: i32) -> WidgetHandle<W::Event> {
 		// First, send a resize event so the widget can set its initial size hint.
+		// The widget only gets the space from its position to the edge of the scene.
 		widget.handle_event(&AppEvent::Resize {
-			width: self.width,
-			height: self.height,
+			width: (self.width - x).max(0),
+			height: (self.height - y).max(0),
 		});
 		let index = self.widgets.len();
 		let (width, height) = widget.size_hint();
