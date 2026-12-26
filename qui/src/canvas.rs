@@ -83,8 +83,9 @@ impl<'a> Canvas<'a> {
 		// A rect entirely outside this canvas gives an empty canvas, which nothing can be drawn on.
 		let r = r.intersection(&self.bounds()).unwrap_or(Rect::new(0, 0, 0, 0));
 
-		// Offset into the parent slice at (r.x, r.y)
-		let offset = (r.y * self.width + r.x) as usize;
+		// Offset into the parent slice at (r.x, r.y). Rows are `stride` pixels apart in memory,
+		// which is wider than `width` once this canvas is itself a sub-canvas.
+		let offset = (r.y * self.stride + r.x) as usize;
 
 		Canvas::new(
 			&mut self.pixels[offset..],
