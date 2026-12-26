@@ -167,25 +167,13 @@ impl WaylandContext {
 	}
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct BoundGlobals {
 	pub compositor: Option<u32>,
 	pub shm: Option<u32>,
 	pub xdg_wm_base: Option<u32>,
 	pub seat: Option<u32>,
 	pub zwlr_layer_shell_v1: Option<u32>,
-}
-
-impl BoundGlobals {
-	fn new() -> Self {
-		Self {
-			compositor: None,
-			shm: None,
-			xdg_wm_base: None,
-			seat: None,
-			zwlr_layer_shell_v1: None,
-		}
-	}
 }
 
 pub struct ObjectId(u32);
@@ -224,7 +212,7 @@ fn bind_globals(
 	SyncRequest { callback_id }.write_as_packet(WL_DISPLAY_OBJECT_ID, &conn.stream)?;
 
 	let globals = get_globals(conn, registry_id, callback_id)?;
-	let mut bound = BoundGlobals::new();
+	let mut bound = BoundGlobals::default();
 
 	for (name, iface, version) in &globals {
 		let bind_version = match iface.as_str() {
