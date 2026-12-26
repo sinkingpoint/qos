@@ -1507,5 +1507,6 @@ mod tests {
 	fn test_xkb_keymap_weston() {
 		let input = include_str!("../../testdata/xkb/weston.txt");
 		let keymap = super::XkbKeyMap::from_str(input).unwrap();
+		assert!(keymap.types.types.contains_key("TWO_LEVEL"));
 	}
 }

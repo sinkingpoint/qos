@@ -54,8 +54,8 @@ impl SwitchrootCommand {
 		.with_context(|| {
 			format!(
 				"failed to mount {} at {}",
-				&self.new_root.display(),
-				&self.mount_path.display()
+				self.new_root.display(),
+				self.mount_path.display()
 			)
 		})?;
 		Ok(())
@@ -71,14 +71,14 @@ impl SwitchrootCommand {
 
 			if !target.exists() {
 				mkdir(&target, Mode::from_bits(0o755).expect("valid mount bits"))
-					.with_context(|| format!("failed to create {}", &target.display()))?;
+					.with_context(|| format!("failed to create {}", target.display()))?;
 			}
 
 			mount::<_, _, str, str>(Some(&mount_dev), &target, None, MsFlags::MS_MOVE, None).with_context(|| {
 				format!(
 					"failed to move system folder from {} to {}",
-					&mount_dev.display(),
-					&target.display()
+					mount_dev.display(),
+					target.display()
 				)
 			})?;
 		}

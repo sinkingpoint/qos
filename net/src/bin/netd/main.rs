@@ -103,7 +103,7 @@ fn handle_new_link(
 	if enable_dhcp {
 		match DHCPClient::new(logger.clone(), netlink_socket.clone(), link.clone()) {
 			Ok(d) => {
-				info!(logger, "started DHCP client for link"; "name" => format!("{}", link.attributes.name.as_ref().expect("interface name")));
+				info!(logger, "started DHCP client for link"; "name" => link.attributes.name.as_ref().expect("interface name").to_string());
 				thread::spawn(move || d.run());
 			}
 			Err(e) => {

@@ -104,7 +104,7 @@ pub fn find_modules_to_load(
 			return Err(ModuleLoadError::DependencyError(deps));
 		}
 
-		for (_, v) in deps.iter_mut() {
+		for v in deps.values_mut() {
 			for mod_name in ok_to_start.iter() {
 				v.retain(|s| s != mod_name);
 			}
