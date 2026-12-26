@@ -7,6 +7,7 @@ use crate::{
 	wayland::{
 		compositor::Compositor,
 		output::{DisplayGeometry, Output},
+		qos_window_style_v1::QosWindowStyleV1Shell,
 		registry::Registry,
 		seat::Seat,
 		shm::SharedMemory,
@@ -34,6 +35,7 @@ impl Display {
 				SubsystemType::Seat(Seat),
 				SubsystemType::Output(Output),
 				SubsystemType::ZwlrLayerShellV1(ZwlrLayerShellV1),
+				SubsystemType::QosWindowStyleV1Shell(QosWindowStyleV1Shell),
 			],
 			display_geometry,
 		}

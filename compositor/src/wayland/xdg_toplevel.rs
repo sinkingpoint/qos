@@ -9,6 +9,7 @@ pub struct XdgTopLevel {
 	pub x: i32,
 	pub y: i32,
 	title: Option<String>,
+	pub window_shape_id: Option<u32>,
 }
 
 impl XdgTopLevel {
@@ -18,6 +19,7 @@ impl XdgTopLevel {
 			x: 0,
 			y: 0,
 			title: None,
+			window_shape_id: None,
 		}
 	}
 }

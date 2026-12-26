@@ -23,6 +23,7 @@ use crate::{
 		layout::{Layout, Rectangle},
 		output::{DisplayGeometry, Output},
 		pointer::{ButtonEvent, Pointer},
+		qos_window_style_v1::{QosWindowStyleV1Shell, QosWindowStyleV1WindowShape},
 		registry::Registry,
 		seat::Seat,
 		shm::{SharedMemory, SharedMemoryPool},
@@ -639,6 +640,11 @@ impl Client {
 					if let Some(SubsystemType::Surface(surface)) = self.objects.get_mut(&surface_id) {
 						surface.role_id = Some(id);
 					}
+				} else if let SubsystemType::QosWindowStyleV1WindowShape(window_shape) = &obj {
+					if let Some(SubsystemType::XdgTopLevel(top_level)) = self.objects.get_mut(&window_shape.toplevel_id)
+					{
+						top_level.window_shape_id = Some(id);
+					}
 				} else if let SubsystemType::XdgSurface(xdg_surface) = &obj {
 					if let Some(SubsystemType::Surface(surface)) = self.objects.get_mut(&xdg_surface.surface_id) {
 						surface.role_id = Some(id);
@@ -822,4 +828,6 @@ subsystem_type! {
 	Output(Output),
 	ZwlrLayerShellV1(ZwlrLayerShellV1),
 	ZwlrLayerSurfaceV1(ZwlrLayerSurfaceV1),
+	QosWindowStyleV1Shell(QosWindowStyleV1Shell),
+	QosWindowStyleV1WindowShape(QosWindowStyleV1WindowShape)
 }

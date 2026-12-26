@@ -9,10 +9,12 @@ use crate::wayland::{
 	DisplayGeometry,
 	compositor::Compositor,
 	output::{DoneEvent, Output},
+	qos_window_style_v1::QosWindowStyleV1Shell,
 	seat::{Seat, SeatCapabilities},
 	shm::SharedMemory,
 	types::{ClientEffect, Command, SubSystem, SubsystemType, WaylandError, WaylandResult},
 	xdg_wm_base::XdgWmBase,
+	zwlr_layer_shell_v1::ZwlrLayerShellV1,
 };
 
 pub struct Registry {
@@ -78,7 +80,11 @@ impl Command<Registry> for BindRequest {
 			}
 			"zwlr_layer_shell_v1" => Ok(Some(ClientEffect::Register(
 				self.new_id,
-				SubsystemType::ZwlrLayerShellV1(crate::wayland::zwlr_layer_shell_v1::ZwlrLayerShellV1),
+				SubsystemType::ZwlrLayerShellV1(ZwlrLayerShellV1),
+			))),
+			"qos_window_style_v1" => Ok(Some(ClientEffect::Register(
+				self.new_id,
+				SubsystemType::QosWindowStyleV1Shell(QosWindowStyleV1Shell),
 			))),
 			_ => Ok(None), // unrecognised interface, ignore for now
 		}

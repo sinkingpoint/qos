@@ -7,6 +7,7 @@ mod keyboard;
 mod layout;
 mod output;
 mod pointer;
+mod qos_window_style_v1;
 mod registry;
 mod seat;
 mod shm;
