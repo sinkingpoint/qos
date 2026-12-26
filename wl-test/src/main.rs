@@ -1,4 +1,4 @@
-use qui::{font::BdfFont, Anchor, AppEvent, Color, Layer, LayerSurface, Rect, Scene, Widget, Window};
+use qui::{font::{BdfFont, Font}, Anchor, AppEvent, Color, Layer, LayerSurface, Rect, Scene, Widget, Window};
 
 const SPLEEN_BDF: &[u8] = include_bytes!("../assets/ter-u16n.bdf");
 
@@ -75,7 +75,7 @@ fn main() -> std::io::Result<()> {
 fn draw_bar(bar: &mut LayerSurface, font: &BdfFont) {
 	let mut canvas = bar.canvas().expect("no canvas ready");
 	canvas.fill(Color::from_raw(0xFF1A1A2E));
-	canvas.draw_text(font, 10, 8, "wl-test", Color::WHITE);
+	canvas.draw_text(font, 10, 8 + font.ascent(), "wl-test", Color::WHITE);
 }
 
 fn draw_frame(app: &mut Window, cursor: Option<(i32, i32)>, button_pressed: bool, last_key: u32) {

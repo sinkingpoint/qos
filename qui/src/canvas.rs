@@ -103,6 +103,7 @@ impl<'a> Canvas<'a> {
 		}
 	}
 
+	// Draws text starting at x, with its baseline at y.
 	pub fn draw_text(&mut self, font: &dyn Font, x: i32, y: i32, text: &str, color: Color) {
 		let mut cursor_x = x;
 		for ch in text.chars() {
@@ -110,7 +111,7 @@ impl<'a> Canvas<'a> {
 			cursor_x += font.advance(ch);
 		}
 
-		self.record_damage(Rect::new(x, y, cursor_x - x, font.line_height()));
+		self.record_damage(Rect::new(x, y - font.ascent(), cursor_x - x, font.line_height()));
 	}
 
 	// Returns a canvas covering `r` of this one, clipped to this canvas.

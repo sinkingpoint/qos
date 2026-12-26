@@ -67,7 +67,13 @@ fn draw_bar(bar: &mut LayerSurface, font: &BdfFont) {
 
 	let current_time = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
 	let (tw, th) = font.measure_text(&current_time);
-	canvas.draw_text(font, canvas.width - tw - 10, (30 - th) / 2, &current_time, Color::WHITE);
+	canvas.draw_text(
+		font,
+		canvas.width - tw - 10,
+		(30 - th) / 2 + font.ascent(),
+		&current_time,
+		Color::WHITE,
+	);
 	if let Err(e) = bar.commit_frame() {
 		eprintln!("[desktop] draw bar commit error: {}", e);
 	}

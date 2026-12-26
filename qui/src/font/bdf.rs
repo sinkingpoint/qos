@@ -292,9 +292,12 @@ impl Font for BdfFont {
 			for (row_idx, row) in glyph.bitmap.iter().enumerate() {
 				for col_idx in 0..glyph.bbx.0 {
 					if row & (1 << (glyph.bbx.0 - 1 - col_idx)) != 0 {
+						// BBX is (width, height, x offset, y offset), with the y offset being where the
+						// bottom of the box sits relative to the baseline, so the top row is
+						// height + y offset above it.
 						canvas.set_pixel(
 							x + glyph.bbx.2 + col_idx as i32,
-							y - glyph.bbx.3 + row_idx as i32,
+							y - (glyph.bbx.1 as i32 + glyph.bbx.3) + row_idx as i32,
 							color,
 						);
 					}
@@ -309,6 +312,10 @@ impl Font for BdfFont {
 
 	fn line_height(&self) -> i32 {
 		self.font_ascent.unwrap_or(0) + self.font_descent.unwrap_or(0)
+	}
+
+	fn ascent(&self) -> i32 {
+		self.font_ascent.unwrap_or(0)
 	}
 }
 

@@ -345,7 +345,7 @@ impl Widget for Terminal {
 	fn render(&mut self, canvas: &mut qui::Canvas) {
 		let mut state = self.state.lock().unwrap();
 		let (char_width, char_height) = self.font.measure_text("a");
-		let font_descent = self.font.font_descent.unwrap_or(0);
+		let font_ascent = self.font.ascent();
 		canvas.fill_rect(Rect::new(0, 0, canvas.width, canvas.height), Color::BLACK);
 		let cursor_flash_changed = (Instant::now() - state.last_toggle_time).as_millis() >= CURSOR_BLINK_MILLIS;
 
@@ -362,10 +362,9 @@ impl Widget for Terminal {
 			.enumerate()
 		{
 			for (x, ch) in row.iter().enumerate() {
-				// The background fills the whole cell. draw_text offsets its y by the glyph's box, so it
-				// needs the descent taken off to land in the same cell.
+				// The background fills the whole cell, and the text sits on the cell's baseline.
 				let row_top = y as i32 * char_height;
-				let row_origin_y = row_top - font_descent;
+				let baseline = row_top + font_ascent;
 				canvas.fill_rect(
 					Rect::new((x * char_width as usize) as i32, row_top, char_width, char_height),
 					ch.bg_color,
@@ -373,7 +372,7 @@ impl Widget for Terminal {
 				canvas.draw_text(
 					&self.font,
 					(x * char_width as usize) as i32,
-					row_origin_y,
+					baseline,
 					&ch.ch.to_string(),
 					ch.fg_color,
 				);
