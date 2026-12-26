@@ -7,3 +7,4 @@ edition = "2024"
 qui = { path = "../qui" }
 nix = { workspace = true, features=["term", "process"]}
 escapes = { path = "../escapes" }
+auth = { path = "../auth" }

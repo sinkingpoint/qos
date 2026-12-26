@@ -1,6 +1,7 @@
 use std::{
 	collections::VecDeque,
-	os::fd::AsRawFd,
+	ffi::CString,
+	os::{fd::AsRawFd, unix::ffi::OsStrExt},
 	sync::{Arc, Mutex},
 };
 
@@ -18,9 +19,24 @@ use crate::view::{Terminal, TerminalState};
 mod view;
 
 fn main() {
+	let user = auth::User::current().ok().flatten();
+	let shell = match &user {
+		Some(user) => CString::new(user.shell.as_os_str().as_bytes()).expect("shell path contains a NUL byte"),
+		None => c"/bin/qsh".to_owned(),
+	};
+
+	// Build the child's environment before forking, so the child only has to exec.
+	// TERM is vt100 because that's the most escape handling programs will assume we support.
+	let mut env = vec![c"PATH=/bin".to_owned(), c"TERM=vt100".to_owned()];
+	if let Some(user) = &user {
+		let mut home = b"HOME=".to_vec();
+		home.extend_from_slice(user.home.as_os_str().as_bytes());
+		env.push(CString::new(home).expect("home path contains a NUL byte"));
+	}
+
 	let pty = unsafe { forkpty(None, None) }.expect("failed to fork pty");
 	if pty.fork_result.is_child() {
-		execve(c"/bin/qsh", &[c"qsh"], &[c"PATH=/bin"]).expect("failed to exec qsh");
+		execve(&shell, &[c"qsh"], &env).expect("failed to exec qsh");
 	}
 
 	let font = BdfFont::from_bdf_data(include_bytes!("../assets/ter-u16n.bdf")).expect("failed to load font");
