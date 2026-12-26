@@ -20,7 +20,7 @@ pub fn translate_event(event: &AppEvent, dx: i32, dy: i32) -> AppEvent {
 	}
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rect {
 	pub x: i32,
 	pub y: i32,
