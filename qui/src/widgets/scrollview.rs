@@ -7,8 +7,9 @@ use crate::{
 };
 
 const SCROLLBAR_WIDTH: i32 = 10;
-const SCROLLBAR_TRACK_COLOR: Color = Color::from_raw(0xFF00FF00);
-const SCROLLBAR_THUMB_COLOR: Color = Color::from_raw(0xFFFF0000);
+// Muted greys: the track sits just above a black background, the thumb stands out without shouting.
+const SCROLLBAR_TRACK_COLOR: Color = Color::from_raw(0xFF1C1C1C);
+const SCROLLBAR_THUMB_COLOR: Color = Color::from_raw(0xFF555555);
 
 pub enum ScrollBarEvent {
 	ScrolledTo(f32), // Scroll position as a fraction between 0.0 and 1.0
