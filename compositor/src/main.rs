@@ -55,7 +55,7 @@ fn main() {
 		}
 	};
 
-	let (connector, mode) = match resources.connectors.iter().find_map(|connector_id| {
+	let (mut connector, mode) = match resources.connectors.iter().find_map(|connector_id| {
 		let connector = get_drm_connector(&card, *connector_id).ok()?;
 		if connector.connection != DrmConnection::Connected {
 			return None;
@@ -76,6 +76,31 @@ fn main() {
 		}
 	};
 
+	let mut chosen_crtc = None;
+	if connector.encoder_id == 0 {
+		// We need to find an encoder because nothing has been setup.
+		'outer: for encoder in connector.existing_encoders.iter() {
+			let Ok(encoder) = get_encoder(&card, *encoder) else {
+				eprintln!("Failed to get encoder for ID {}", *encoder);
+				continue;
+			};
+
+			for (i, crtc_id) in resources.crtcs.iter().enumerate() {
+				if encoder.possible_crtcs & (1 << i) != 0 {
+					connector.encoder_id = encoder.encoder_id;
+					chosen_crtc = Some(*crtc_id);
+					break 'outer;
+				}
+			}
+		}
+
+		if connector.encoder_id == 0 {
+			// We just totally failed to find anything.
+			eprintln!("Failed to find a supported encoder");
+			return;
+		}
+	}
+
 	let mut video_buffer = match VideoBuffer::create(&card, mode.hdisplay as u32, mode.vdisplay as u32, 32, 24) {
 		Ok(buf) => buf,
 		Err(err) => {
@@ -92,13 +117,17 @@ fn main() {
 		}
 	};
 
-	let encoder = match get_encoder(&card, connector.encoder_id) {
+	let mut encoder = match get_encoder(&card, connector.encoder_id) {
 		Ok(enc) => enc,
 		Err(err) => {
 			eprintln!("Failed to get encoder: {}", err);
 			return;
 		}
 	};
+
+	if encoder.crtc_id == 0 && chosen_crtc.is_some() {
+		encoder.crtc_id = chosen_crtc.take().unwrap();
+	}
 
 	let (input_event_sender, input_event_receiver) = std::sync::mpsc::channel();
 	let input_thread_handle = events::input_watcher_event_thread(input_event_sender.clone());

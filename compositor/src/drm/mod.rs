@@ -175,6 +175,8 @@ pub struct DrmModeConnector {
 	pub encoder_id: u32,
 	pub connector_id: u32,
 
+	pub existing_encoders: Vec<u32>,
+
 	pub _connector_type: u32,
 	pub _connector_type_id: u32,
 
@@ -197,9 +199,11 @@ pub fn get_drm_connector(fd: impl AsFd, connector_id: u32) -> nix::Result<DrmMod
 	let mut modes = vec![cstructs::DrmModeInfo::default(); res.count_modes as usize];
 	res.modes_ptr = modes.as_mut_ptr() as u64;
 
+	let mut encoders = vec![0_u32; res.count_encoders as usize];
+	res.encoders_ptr = encoders.as_mut_ptr() as u64;
+
 	// Set these to 0 because we don't read them, to skip the kernel trying to write them.
 	res.count_props = 0;
-	res.count_encoders = 0;
 
 	unsafe { drm_mode_get_connector(fd.as_fd().as_raw_fd(), &mut res) }?;
 
@@ -210,6 +214,7 @@ pub fn get_drm_connector(fd: impl AsFd, connector_id: u32) -> nix::Result<DrmMod
 		connector_id: res.connector_id,
 		_connector_type: res.connector_type,
 		_connector_type_id: res.connector_type_id,
+		existing_encoders: encoders,
 		connection: match res.connection {
 			1 => DrmConnection::Connected,
 			2 => DrmConnection::Disconnected,
@@ -223,20 +228,20 @@ pub fn get_drm_connector(fd: impl AsFd, connector_id: u32) -> nix::Result<DrmMod
 }
 
 pub struct EncoderInfo {
-	pub _encoder_id: u32,
+	pub encoder_id: u32,
 	pub _encoder_type: u32,
 	pub crtc_id: u32,
-	pub _possible_crtcs: u32,
+	pub possible_crtcs: u32,
 	pub _possible_clones: u32,
 }
 
 impl EncoderInfo {
 	fn from_cstruct(info: cstructs::DrmModeGetEncoder) -> Self {
 		Self {
-			_encoder_id: info.encoder_id,
+			encoder_id: info.encoder_id,
 			_encoder_type: info.encoder_type,
 			crtc_id: info.crtc_id,
-			_possible_crtcs: info.possible_crtcs,
+			possible_crtcs: info.possible_crtcs,
 			_possible_clones: info.possible_clones,
 		}
 	}
