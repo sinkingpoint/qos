@@ -362,9 +362,12 @@ impl Widget for Terminal {
 			.enumerate()
 		{
 			for (x, ch) in row.iter().enumerate() {
-				let row_origin_y = (y as i32 * char_height) - font_descent;
+				// The background fills the whole cell. draw_text offsets its y by the glyph's box, so it
+				// needs the descent taken off to land in the same cell.
+				let row_top = y as i32 * char_height;
+				let row_origin_y = row_top - font_descent;
 				canvas.fill_rect(
-					Rect::new((x * char_width as usize) as i32, row_origin_y, char_width, char_height),
+					Rect::new((x * char_width as usize) as i32, row_top, char_width, char_height),
 					ch.bg_color,
 				);
 				canvas.draw_text(
