@@ -9,10 +9,7 @@ use nix::{
 	pty::forkpty,
 	unistd::{execve, write},
 };
-use qui::{
-	Pollable, ScrollView,
-	font::{BdfFont, Font},
-};
+use qui::{Pollable, ScrollView, Widget};
 
 use crate::view::{Terminal, TerminalState};
 
@@ -39,16 +36,17 @@ fn main() {
 		execve(&shell, &[c"qsh"], &env).expect("failed to exec qsh");
 	}
 
-	let font = BdfFont::from_bdf_data(include_bytes!("../assets/ter-u16n.bdf")).expect("failed to load font");
-	let (char_width, char_height) = font.measure_text("a");
-	let requested_width = char_width * 80;
-	let requested_height = char_height * 24;
-
-	let mut app = qui::App::new("qsh".to_string(), requested_width, requested_height).expect("failed to create app");
-	let mut render_ready = false;
 	let state = Arc::new(Mutex::new(TerminalState::new(80, 24)));
 	let terminal = Terminal::new(Arc::clone(&state));
-	app.set_content(ScrollView::new(terminal));
+
+	// Size the window from the content, so the scrollbar gets its own space instead of
+	// covering the terminal's last columns.
+	let content = ScrollView::new(terminal);
+	let (width, height) = content.size_hint();
+
+	let mut app = qui::App::new("qsh".to_string(), width, height).expect("failed to create app");
+	let mut render_ready = false;
+	app.set_content(content);
 	app.render().expect("failed to render app");
 
 	let read_fd = pty.master.as_raw_fd();
