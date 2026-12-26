@@ -110,14 +110,9 @@ impl Widget for Scene {
 	}
 
 	fn render(&mut self, canvas: &mut Canvas) {
-		let mut canvas = canvas.sub(0, 0, self.width, self.height);
+		let mut canvas = canvas.sub(Rect::new(0, 0, self.width, self.height));
 		for container in &mut self.widgets {
-			let mut sub = canvas.sub(
-				container.boundary.x,
-				container.boundary.y,
-				container.boundary.width,
-				container.boundary.height,
-			);
+			let mut sub = canvas.sub(container.boundary);
 			container.widget.render(&mut sub);
 		}
 	}

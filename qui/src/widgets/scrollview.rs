@@ -189,10 +189,14 @@ impl<W: Widget + ScrollTarget + 'static> Widget for ScrollView<W> {
 			self.scrollbar.scroll_position = self.widget.scroll_position();
 		}
 		self.widget
-			.render(&mut canvas.sub(0, 0, self.width - SCROLLBAR_WIDTH, self.height));
+			.render(&mut canvas.sub(Rect::new(0, 0, self.width - SCROLLBAR_WIDTH, self.height)));
 
-		self.scrollbar
-			.render(&mut canvas.sub(self.width - SCROLLBAR_WIDTH, 0, SCROLLBAR_WIDTH, self.height));
+		self.scrollbar.render(&mut canvas.sub(Rect::new(
+			self.width - SCROLLBAR_WIDTH,
+			0,
+			SCROLLBAR_WIDTH,
+			self.height,
+		)));
 	}
 
 	fn size_hint(&self) -> (i32, i32) {

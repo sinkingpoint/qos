@@ -78,24 +78,21 @@ impl<'a> Canvas<'a> {
 		self.record_damage(Rect::new(x, y, cursor_x - x, font.line_height()));
 	}
 
-	pub fn sub(&mut self, x: i32, y: i32, width: i32, height: i32) -> Canvas<'_> {
-		let x0 = x.max(0).min(self.width);
-		let y0 = y.max(0).min(self.height);
-		let x1 = (x + width).min(self.width);
-		let y1 = (y + height).min(self.height);
-		let clamped_w = (x1 - x0).max(0);
-		let clamped_h = (y1 - y0).max(0);
+	// Returns a canvas covering `r` of this one, clipped to this canvas.
+	pub fn sub(&mut self, r: Rect) -> Canvas<'_> {
+		// A rect entirely outside this canvas gives an empty canvas, which nothing can be drawn on.
+		let r = r.intersection(&self.bounds()).unwrap_or(Rect::new(0, 0, 0, 0));
 
-		// Offset into the parent slice at (x0, y0)
-		let offset = (y0 * self.width + x0) as usize;
+		// Offset into the parent slice at (r.x, r.y)
+		let offset = (r.y * self.width + r.x) as usize;
 
 		Canvas::new(
 			&mut self.pixels[offset..],
-			clamped_w,
-			clamped_h,
+			r.width,
+			r.height,
 			self.stride,
-			x0 + self.x_offset,
-			y0 + self.y_offset,
+			r.x + self.x_offset,
+			r.y + self.y_offset,
 			self.damage,
 		)
 	}
