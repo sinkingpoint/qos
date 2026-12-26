@@ -108,8 +108,9 @@ impl Widget for Scrollbar {
 		canvas.fill_rect(Rect::new(0, 0, SCROLLBAR_WIDTH, self.height), SCROLLBAR_TRACK_COLOR);
 		let thumb_y = ((self.height - self.thumb_height) as f32 * self.scroll_position) as i32;
 		if self.thumb_height > 0 && self.thumb_height <= self.height {
-			canvas.fill_rect(
+			canvas.fill_rounded_rectangle(
 				Rect::new(0, thumb_y, SCROLLBAR_WIDTH, self.thumb_height),
+				(SCROLLBAR_WIDTH / 3) as u32,
 				SCROLLBAR_THUMB_COLOR,
 			);
 		}
