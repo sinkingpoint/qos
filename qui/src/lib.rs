@@ -12,8 +12,9 @@ mod window;
 mod xkb;
 
 pub use app::{App, Pollable};
-pub use canvas::Canvas;
+pub use canvas::{Canvas, Color};
 pub use context::WaylandContext;
+pub use geometry::Rect;
 pub use layer_surface::*;
 pub use scene::{Scene, SceneEvent, WidgetHandle};
 pub use wayland::zwlr_layer_shell_v1::{Anchor, Layer};

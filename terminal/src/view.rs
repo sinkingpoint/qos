@@ -6,7 +6,7 @@ use std::{
 
 use escapes::{ANSIEscapeSequence, AnsiParserError};
 use qui::{
-	ScrollTarget, Widget,
+	Color, Rect, ScrollTarget, Widget,
 	font::{BdfFont, Font},
 };
 
@@ -15,16 +15,16 @@ use crate::UTF8Decoder;
 #[derive(Debug, Clone)]
 struct Cell {
 	ch: char,
-	fg_color: u32,
-	bg_color: u32,
+	fg_color: Color,
+	bg_color: Color,
 }
 
 impl Cell {
 	fn blank() -> Self {
 		Self {
 			ch: ' ',
-			fg_color: 0xFFFFFFFF,
-			bg_color: 0xFF000000,
+			fg_color: Color::WHITE,
+			bg_color: Color::BLACK,
 		}
 	}
 }
@@ -56,8 +56,8 @@ pub struct TerminalState {
 
 	// The dimensions of the terminal screen, in cells.
 	dimensions: (usize, usize),
-	current_fg_color: u32,
-	current_bg_color: u32,
+	current_fg_color: Color,
+	current_bg_color: Color,
 	cursor_visible: bool,
 	cursor_flash_on: bool,
 	needs_render: bool,
@@ -73,8 +73,8 @@ impl TerminalState {
 			screen_top: 0,
 			view_top: 0,
 			dimensions: (cols, rows),
-			current_fg_color: 0xFFFFFFFF,
-			current_bg_color: 0xFF000000,
+			current_fg_color: Color::WHITE,
+			current_bg_color: Color::BLACK,
 			cursor_visible: true,
 			needs_render: false,
 			cursor_flash_on: true,
@@ -173,20 +173,20 @@ impl TerminalState {
 			}
 			ANSIEscapeSequence::Color(c) => match c.0 {
 				0 => {
-					self.current_fg_color = 0xFFFFFFFF;
-					self.current_bg_color = 0xFF000000;
+					self.current_fg_color = Color::WHITE;
+					self.current_bg_color = Color::BLACK;
 				}
 				30..=37 => {
-					self.current_fg_color = 0xFF000000 | color_code_to_rgb(c.0 - 30);
+					self.current_fg_color = color_code_to_color(c.0 - 30);
 				}
 				40..=47 => {
-					self.current_bg_color = 0xFF000000 | color_code_to_rgb(c.0 - 40);
+					self.current_bg_color = color_code_to_color(c.0 - 40);
 				}
 				90..=97 => {
-					self.current_fg_color = 0xFF000000 | color_code_to_rgb(c.0 - 90 + 8);
+					self.current_fg_color = color_code_to_color(c.0 - 90 + 8);
 				}
 				100..=107 => {
-					self.current_bg_color = 0xFF000000 | color_code_to_rgb(c.0 - 100 + 8);
+					self.current_bg_color = color_code_to_color(c.0 - 100 + 8);
 				}
 				_ => {}
 			},
@@ -242,7 +242,8 @@ impl TerminalState {
 	}
 }
 
-fn color_code_to_rgb(code: u8) -> u32 {
+// Maps an ANSI colour index (0-15) to an opaque colour.
+fn color_code_to_color(code: u8) -> Color {
 	const COL_BLACK: u32 = 0x000000;
 	const COL_RED: u32 = 0x800000;
 	const COL_GREEN: u32 = 0x008000;
@@ -251,7 +252,7 @@ fn color_code_to_rgb(code: u8) -> u32 {
 	const COL_MAGENTA: u32 = 0x800080;
 	const COL_CYAN: u32 = 0x008080;
 	const COL_WHITE: u32 = 0xC0C0C0;
-	match code {
+	let rgb = match code {
 		0 => COL_BLACK,                                      // Black
 		1 => COL_RED,                                        // Red
 		2 => COL_GREEN,                                      // Green
@@ -262,7 +263,8 @@ fn color_code_to_rgb(code: u8) -> u32 {
 		7 => COL_WHITE,                                      // White
 		8..=15 => 0x808080 + ((code as u32 - 8) * 0x202020), // Bright variants
 		_ => 0,
-	}
+	};
+	Color::from_raw(0xFF000000 | rgb)
 }
 
 pub struct Terminal {
@@ -331,7 +333,7 @@ impl Widget for Terminal {
 		let mut state = self.state.lock().unwrap();
 		let (char_width, char_height) = self.font.measure_text("a");
 		let font_descent = self.font.font_descent.unwrap_or(0);
-		canvas.fill_rect(0, 0, canvas.width, canvas.height, 0xFF000000);
+		canvas.fill_rect(Rect::new(0, 0, canvas.width, canvas.height), Color::BLACK);
 		let cursor_flash_changed = (Instant::now() - state.last_toggle_time).as_millis() >= CURSOR_BLINK_MILLIS;
 
 		if cursor_flash_changed {
@@ -349,10 +351,7 @@ impl Widget for Terminal {
 			for (x, ch) in row.iter().enumerate() {
 				let row_origin_y = (y as i32 * char_height) - font_descent;
 				canvas.fill_rect(
-					(x * char_width as usize) as i32,
-					row_origin_y,
-					char_width,
-					char_height,
+					Rect::new((x * char_width as usize) as i32, row_origin_y, char_width, char_height),
 					ch.bg_color,
 				);
 				canvas.draw_text(
@@ -369,12 +368,18 @@ impl Widget for Terminal {
 		let cursor_row = state.cursor_row();
 		let cursor_in_view = cursor_row >= state.view_top && cursor_row < state.view_top + state.dimensions.1;
 		if state.cursor_visible && cursor_in_view {
-			let cursor_flash_color = if state.cursor_flash_on { 0xFFFFFFFF } else { 0xFF000000 };
+			let cursor_flash_color = if state.cursor_flash_on {
+				Color::WHITE
+			} else {
+				Color::BLACK
+			};
 			canvas.fill_rect(
-				state.cursor_position.0 as i32 * char_width,
-				(cursor_row - state.view_top) as i32 * char_height,
-				char_width,
-				char_height,
+				Rect::new(
+					state.cursor_position.0 as i32 * char_width,
+					(cursor_row - state.view_top) as i32 * char_height,
+					char_width,
+					char_height,
+				),
 				cursor_flash_color,
 			);
 		}

@@ -1,8 +1,14 @@
 use std::cmp;
 
-use crate::{AppEvent, Widget, geometry::Rect, geometry::translate_event};
+use crate::{
+	AppEvent, Widget,
+	canvas::Color,
+	geometry::{Rect, translate_event},
+};
 
 const SCROLLBAR_WIDTH: i32 = 10;
+const SCROLLBAR_TRACK_COLOR: Color = Color::from_raw(0xFF00FF00);
+const SCROLLBAR_THUMB_COLOR: Color = Color::from_raw(0xFFFF0000);
 
 pub enum ScrollBarEvent {
 	ScrolledTo(f32), // Scroll position as a fraction between 0.0 and 1.0
@@ -98,10 +104,13 @@ impl Widget for Scrollbar {
 
 	fn render(&mut self, canvas: &mut crate::canvas::Canvas) {
 		// Render the scrollbar background
-		canvas.fill_rect(0, 0, SCROLLBAR_WIDTH, self.height, 0xFF00FF00);
+		canvas.fill_rect(Rect::new(0, 0, SCROLLBAR_WIDTH, self.height), SCROLLBAR_TRACK_COLOR);
 		let thumb_y = ((self.height - self.thumb_height) as f32 * self.scroll_position) as i32;
 		if self.thumb_height > 0 && self.thumb_height <= self.height {
-			canvas.fill_rect(0, thumb_y, SCROLLBAR_WIDTH, self.thumb_height, 0xFFFF0000);
+			canvas.fill_rect(
+				Rect::new(0, thumb_y, SCROLLBAR_WIDTH, self.thumb_height),
+				SCROLLBAR_THUMB_COLOR,
+			);
 		}
 
 		self.needs_rerender = false;

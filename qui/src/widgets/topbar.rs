@@ -1,4 +1,6 @@
-use crate::Widget;
+use crate::{Widget, canvas::Color, geometry::Rect};
+
+const TOP_BAR_COLOR: Color = Color::from_raw(0xFF202020);
 
 #[derive(Debug)]
 pub enum TopBarEvent {
@@ -40,7 +42,7 @@ impl Widget for TopBar {
 	}
 
 	fn render(&mut self, canvas: &mut crate::Canvas) {
-		canvas.fill_rect(0, 0, self.width, Self::HEIGHT, 0xFF202020);
+		canvas.fill_rect(Rect::new(0, 0, self.width, Self::HEIGHT), TOP_BAR_COLOR);
 	}
 
 	fn size_hint(&self) -> (i32, i32) {

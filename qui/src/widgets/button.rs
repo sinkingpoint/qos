@@ -1,4 +1,9 @@
-use crate::{AppEvent, canvas::Canvas, widgets::Widget};
+use crate::{
+	AppEvent,
+	canvas::{Canvas, Color},
+	geometry::Rect,
+	widgets::Widget,
+};
 
 pub enum ButtonEvent {
 	Clicked,
@@ -51,13 +56,13 @@ impl Widget for Button {
 
 	fn render(&mut self, canvas: &mut Canvas) {
 		let color = if self.pressed {
-			0xFF5555AA
+			Color::from_raw(0xFF5555AA)
 		} else if self.hovered {
-			0xFF5555FF
+			Color::from_raw(0xFF5555FF)
 		} else {
-			0xFF3333AA
+			Color::from_raw(0xFF3333AA)
 		};
-		canvas.fill_rect(0, 0, self.width, self.height, color);
+		canvas.fill_rect(Rect::new(0, 0, self.width, self.height), color);
 		self.needs_render = false;
 	}
 

@@ -287,7 +287,7 @@ impl Font for BdfFont {
 			.unwrap_or((0, 0))
 	}
 
-	fn draw_glyph(&self, canvas: &mut crate::canvas::Canvas, x: i32, y: i32, ch: char, color: u32) {
+	fn draw_glyph(&self, canvas: &mut crate::canvas::Canvas, x: i32, y: i32, ch: char, color: crate::canvas::Color) {
 		if let Some(glyph) = self.glyphs.get(&ch) {
 			for (row_idx, row) in glyph.bitmap.iter().enumerate() {
 				for col_idx in 0..glyph.bbx.0 {

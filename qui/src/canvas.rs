@@ -31,35 +31,33 @@ impl<'a> Canvas<'a> {
 		}
 	}
 
-	pub fn fill(&mut self, color: u32) {
+	pub fn fill(&mut self, color: Color) {
 		for row in 0..self.height {
 			let start = (row * self.stride) as usize;
 			for col in 0..self.width as usize {
-				self.pixels[start + col] = color;
+				self.pixels[start + col] = color.as_raw();
 			}
 		}
-		self.record_damage(0, 0, self.width, self.height);
+		self.record_damage(Rect::new(0, 0, self.width, self.height));
 	}
 
-	pub fn fill_rect(&mut self, x: i32, y: i32, width: i32, height: i32, color: u32) {
-		let x2 = (x + width).min(self.width);
-		let y2 = (y + height).min(self.height);
-		for j in y.max(0)..y2.max(0) {
-			for i in x.max(0)..x2.max(0) {
-				(*self.pixels)[(j * self.stride + i) as usize] = color;
+	// Fills the given rect with the given color.
+	pub fn fill_rect(&mut self, r: Rect, color: Color) {
+		let x2 = (r.x + r.width).min(self.width);
+		let y2 = (r.y + r.height).min(self.height);
+		for j in r.y.max(0)..y2.max(0) {
+			for i in r.x.max(0)..x2.max(0) {
+				(*self.pixels)[(j * self.stride + i) as usize] = color.as_raw();
 			}
 		}
-		self.record_damage(x.max(0), y.max(0), (x2 - x.max(0)).max(0), (y2 - y.max(0)).max(0));
+		self.record_damage(r);
 	}
 
-	fn record_damage(&mut self, x: i32, y: i32, width: i32, height: i32) {
+	fn record_damage(&mut self, r: Rect) {
 		// Check whether we can merge this new rect into an existing one, or if we can extend an existing one
-		let Some(new_rect) = Rect::new(x + self.x_offset, y + self.y_offset, width, height).intersection(&Rect::new(
-			self.x_offset,
-			self.y_offset,
-			self.width,
-			self.height,
-		)) else {
+		let Some(new_rect) = Rect::new(r.x + self.x_offset, r.y + self.y_offset, r.width, r.height)
+			.intersection(&Rect::new(self.x_offset, self.y_offset, self.width, self.height))
+		else {
 			return;
 		};
 
@@ -79,20 +77,20 @@ impl<'a> Canvas<'a> {
 		}
 	}
 
-	pub fn set_pixel(&mut self, x: i32, y: i32, color: u32) {
+	pub fn set_pixel(&mut self, x: i32, y: i32, color: Color) {
 		if x >= 0 && x < self.width && y >= 0 && y < self.height {
-			(*self.pixels)[(y * self.stride + x) as usize] = color;
+			(*self.pixels)[(y * self.stride + x) as usize] = color.as_raw();
 		}
 	}
 
-	pub fn draw_text(&mut self, font: &dyn Font, x: i32, y: i32, text: &str, color: u32) {
+	pub fn draw_text(&mut self, font: &dyn Font, x: i32, y: i32, text: &str, color: Color) {
 		let mut cursor_x = x;
 		for ch in text.chars() {
 			font.draw_glyph(self, cursor_x, y, ch, color);
 			cursor_x += font.advance(ch);
 		}
 
-		self.record_damage(x, y, cursor_x - x, font.line_height());
+		self.record_damage(Rect::new(x, y, cursor_x - x, font.line_height()));
 	}
 
 	pub fn sub(&mut self, x: i32, y: i32, width: i32, height: i32) -> Canvas<'_> {
@@ -115,5 +113,48 @@ impl<'a> Canvas<'a> {
 			y0 + self.y_offset,
 			self.damage,
 		)
+	}
+}
+
+// An ARGB color.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Color(u32);
+
+impl Color {
+	pub const BLACK: Self = Self::from_raw(0xFF000000);
+	pub const WHITE: Self = Self::from_raw(0xFFFFFFFF);
+
+	// Construct a new color, from the raw argb parts
+	pub const fn new(a: u8, r: u8, g: u8, b: u8) -> Self {
+		Self(((a as u32) << 24) | ((r as u32) << 16) | ((g as u32) << 8) | b as u32)
+	}
+
+	// Construct a new color, from a raw ARGB int
+	pub const fn from_raw(u: u32) -> Self {
+		Self(u)
+	}
+
+	// Get the Alpha component of the color
+	pub const fn a(&self) -> u8 {
+		((self.0 >> 24) & 0xFF) as u8
+	}
+
+	// Get the Red component of the color
+	pub const fn r(&self) -> u8 {
+		((self.0 >> 16) & 0xFF) as u8
+	}
+
+	// Get the Green component of the color
+	pub const fn g(&self) -> u8 {
+		((self.0 >> 8) & 0xFF) as u8
+	}
+
+	// Get the Blue component of the color
+	pub const fn b(&self) -> u8 {
+		(self.0 & 0xFF) as u8
+	}
+
+	pub const fn as_raw(&self) -> u32 {
+		self.0
 	}
 }

@@ -1,4 +1,4 @@
-use crate::canvas::Canvas;
+use crate::canvas::{Canvas, Color};
 
 mod bdf;
 pub use bdf::BdfFont;
@@ -8,7 +8,7 @@ pub trait Font {
 	fn glyph_size(&self, ch: char) -> (i32, i32);
 
 	/// Renders a glyph at (x, y) in the given color
-	fn draw_glyph(&self, canvas: &mut Canvas, x: i32, y: i32, ch: char, color: u32);
+	fn draw_glyph(&self, canvas: &mut Canvas, x: i32, y: i32, ch: char, color: Color);
 
 	/// Horizontal advance after drawing ch (usually glyph_width + kerning)
 	fn advance(&self, ch: char) -> i32;

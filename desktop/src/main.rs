@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use qui::{
-	Anchor, AppEvent, Layer, LayerSurface, WaylandContext,
+	Anchor, AppEvent, Color, Layer, LayerSurface, WaylandContext,
 	font::{BdfFont, Font},
 };
 
@@ -63,11 +63,11 @@ fn draw_bar(bar: &mut LayerSurface, font: &BdfFont) {
 	let Some(mut canvas) = bar.canvas() else {
 		return;
 	};
-	canvas.fill(0xFF1A1A2E);
+	canvas.fill(Color::from_raw(0xFF1A1A2E));
 
 	let current_time = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
 	let (tw, th) = font.measure_text(&current_time);
-	canvas.draw_text(font, canvas.width - tw - 10, (30 - th) / 2, &current_time, 0xFFFFFFFF);
+	canvas.draw_text(font, canvas.width - tw - 10, (30 - th) / 2, &current_time, Color::WHITE);
 	if let Err(e) = bar.commit_frame() {
 		eprintln!("[desktop] draw bar commit error: {}", e);
 	}
@@ -77,7 +77,7 @@ fn draw_background(background: &mut LayerSurface) {
 	let Some(mut canvas) = background.canvas() else {
 		return;
 	};
-	canvas.fill(0xFF16213E);
+	canvas.fill(Color::from_raw(0xFF16213E));
 	if let Err(e) = background.commit_frame() {
 		eprintln!("[desktop] draw background commit error: {}", e);
 	}

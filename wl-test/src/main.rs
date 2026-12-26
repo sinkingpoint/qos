@@ -1,4 +1,4 @@
-use qui::{font::BdfFont, Anchor, AppEvent, Layer, LayerSurface, Scene, Widget, Window};
+use qui::{font::BdfFont, Anchor, AppEvent, Color, Layer, LayerSurface, Rect, Scene, Widget, Window};
 
 const SPLEEN_BDF: &[u8] = include_bytes!("../assets/ter-u16n.bdf");
 
@@ -74,28 +74,32 @@ fn main() -> std::io::Result<()> {
 
 fn draw_bar(bar: &mut LayerSurface, font: &BdfFont) {
 	let mut canvas = bar.canvas().expect("no canvas ready");
-	canvas.fill(0xFF1A1A2E);
-	canvas.draw_text(font, 10, 8, "wl-test", 0xFFFFFFFF);
+	canvas.fill(Color::from_raw(0xFF1A1A2E));
+	canvas.draw_text(font, 10, 8, "wl-test", Color::WHITE);
 }
 
 fn draw_frame(app: &mut Window, cursor: Option<(i32, i32)>, button_pressed: bool, last_key: u32) {
 	let mut canvas = app.canvas().expect("no canvas ready");
 
-	canvas.fill(0xFF222244);
+	canvas.fill(Color::from_raw(0xFF222244));
 
 	let bar_colour = if last_key > 0 {
 		let palette = [
 			0xFFFF4444, 0xFF44FF44, 0xFF4444FF, 0xFF44FFFF, 0xFFFF44FF, 0xFFFFFF44, 0xFFFF8800, 0xFF00FF88,
 		];
-		palette[(last_key as usize) % palette.len()]
+		Color::from_raw(palette[(last_key as usize) % palette.len()])
 	} else {
-		0xFF333333
+		Color::from_raw(0xFF333333)
 	};
 	let w = canvas.width;
-	canvas.fill_rect(0, 0, w, 30, bar_colour);
+	canvas.fill_rect(Rect::new(0, 0, w, 30), bar_colour);
 
 	if let Some((cx, cy)) = cursor {
-		let colour = if button_pressed { 0xFFFF4444 } else { 0xFFFFFF00 };
-		canvas.fill_rect(cx - 15, cy - 15, 30, 30, colour);
+		let colour = if button_pressed {
+			Color::from_raw(0xFFFF4444)
+		} else {
+			Color::from_raw(0xFFFFFF00)
+		};
+		canvas.fill_rect(Rect::new(cx - 15, cy - 15, 30, 30), colour);
 	}
 }
