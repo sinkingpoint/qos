@@ -131,8 +131,13 @@ impl Color {
 	pub const BLACK: Self = Self::from_raw(0xFF000000);
 	pub const WHITE: Self = Self::from_raw(0xFFFFFFFF);
 
+	// Construct an opaque color from its red, green and blue parts.
+	pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
+		Self::argb(0xFF, r, g, b)
+	}
+
 	// Construct a new color, from the raw argb parts
-	pub const fn new(a: u8, r: u8, g: u8, b: u8) -> Self {
+	pub const fn argb(a: u8, r: u8, g: u8, b: u8) -> Self {
 		Self(((a as u32) << 24) | ((r as u32) << 16) | ((g as u32) << 8) | b as u32)
 	}
 

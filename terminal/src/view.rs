@@ -245,27 +245,30 @@ impl TerminalState {
 
 // Maps an ANSI colour index (0-15) to an opaque colour.
 fn color_code_to_color(code: u8) -> Color {
-	const COL_BLACK: u32 = 0x000000;
-	const COL_RED: u32 = 0x800000;
-	const COL_GREEN: u32 = 0x008000;
-	const COL_YELLOW: u32 = 0x808000;
-	const COL_BLUE: u32 = 0x000080;
-	const COL_MAGENTA: u32 = 0x800080;
-	const COL_CYAN: u32 = 0x008080;
-	const COL_WHITE: u32 = 0xC0C0C0;
-	let rgb = match code {
-		0 => COL_BLACK,                                      // Black
-		1 => COL_RED,                                        // Red
-		2 => COL_GREEN,                                      // Green
-		3 => COL_YELLOW,                                     // Yellow
-		4 => COL_BLUE,                                       // Blue
-		5 => COL_MAGENTA,                                    // Magenta
-		6 => COL_CYAN,                                       // Cyan
-		7 => COL_WHITE,                                      // White
-		8..=15 => 0x808080 + ((code as u32 - 8) * 0x202020), // Bright variants
-		_ => 0,
-	};
-	Color::from_raw(0xFF000000 | rgb)
+	const COL_BLACK: Color = Color::rgb(0x00, 0x00, 0x00);
+	const COL_RED: Color = Color::rgb(0x80, 0x00, 0x00);
+	const COL_GREEN: Color = Color::rgb(0x00, 0x80, 0x00);
+	const COL_YELLOW: Color = Color::rgb(0x80, 0x80, 0x00);
+	const COL_BLUE: Color = Color::rgb(0x00, 0x00, 0x80);
+	const COL_MAGENTA: Color = Color::rgb(0x80, 0x00, 0x80);
+	const COL_CYAN: Color = Color::rgb(0x00, 0x80, 0x80);
+	const COL_WHITE: Color = Color::rgb(0xC0, 0xC0, 0xC0);
+	match code {
+		0 => COL_BLACK,   // Black
+		1 => COL_RED,     // Red
+		2 => COL_GREEN,   // Green
+		3 => COL_YELLOW,  // Yellow
+		4 => COL_BLUE,    // Blue
+		5 => COL_MAGENTA, // Magenta
+		6 => COL_CYAN,    // Cyan
+		7 => COL_WHITE,   // White
+		// Bright variants, as greys getting lighter. Saturate so 12-15 stop at white.
+		8..=15 => {
+			let v = 0x80u8.saturating_add((code - 8).saturating_mul(0x20));
+			Color::rgb(v, v, v)
+		}
+		_ => COL_BLACK,
+	}
 }
 
 pub struct Terminal {
