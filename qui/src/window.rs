@@ -13,6 +13,7 @@ use wayland::{
 	compositor::CreateSurfaceRequest,
 	keyboard::{KeyMapEvent, KeyboardEvent},
 	pointer::PointerEvent,
+	qos_window_style_v1::{GetWindowShapeRequest, SetWindowCornerRadiusRequest},
 	surface::{AttachRequest, CommitRequest, DamageRequest, FrameCallbackEvent, FrameRequest},
 	types::WaylandPayload,
 	xdg_surface::{AckConfigureRequest, ConfigureEvent, GetTopLevelSurfaceRequest},
@@ -62,6 +63,17 @@ impl Window {
 			new_id: xdg_toplevel_id,
 		}
 		.write_as_packet(xdg_surface_id, &context.conn.stream)?;
+
+		if let Some(qos_window_style_v1) = context.globals.qos_window_style_v1 {
+			let window_shape_id = context.next_object_id.next();
+			GetWindowShapeRequest {
+				new_id: window_shape_id,
+				toplevel_id: xdg_toplevel_id,
+			}
+			.write_as_packet(qos_window_style_v1, &context.conn.stream)?;
+
+			SetWindowCornerRadiusRequest { radius: 10 }.write_as_packet(window_shape_id, &context.conn.stream)?;
+		}
 
 		// Initial commit with no buffer: required by xdg_shell to signal that
 		// setup is complete and prompt the compositor to send xdg_surface.configure.

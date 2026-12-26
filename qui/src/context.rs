@@ -174,6 +174,7 @@ pub struct BoundGlobals {
 	pub xdg_wm_base: Option<u32>,
 	pub seat: Option<u32>,
 	pub zwlr_layer_shell_v1: Option<u32>,
+	pub qos_window_style_v1: Option<u32>,
 }
 
 pub struct ObjectId(u32);
@@ -216,7 +217,9 @@ fn bind_globals(
 
 	for (name, iface, version) in &globals {
 		let bind_version = match iface.as_str() {
-			"wl_compositor" | "wl_shm" | "xdg_wm_base" | "wl_seat" | "zwlr_layer_shell_v1" => *version,
+			"wl_compositor" | "wl_shm" | "xdg_wm_base" | "wl_seat" | "zwlr_layer_shell_v1" | "qos_window_style_v1" => {
+				*version
+			}
 			_ => continue,
 		};
 		let id = next_object_id.next();
@@ -234,6 +237,7 @@ fn bind_globals(
 			"xdg_wm_base" => bound.xdg_wm_base = Some(id),
 			"wl_seat" => bound.seat = Some(id),
 			"zwlr_layer_shell_v1" => bound.zwlr_layer_shell_v1 = Some(id),
+			"qos_window_style_v1" => bound.qos_window_style_v1 = Some(id),
 			_ => {}
 		}
 	}
