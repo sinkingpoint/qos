@@ -1,5 +1,6 @@
 mod sha;
 use chrono::DateTime;
+use nix::unistd::getuid;
 use sha::Sha2Mode;
 use std::{
 	fmt::{self, Display, Formatter, Write},
@@ -125,6 +126,12 @@ impl User {
 		}
 
 		Ok(None)
+	}
+
+	/// Returns the user of the currently logged in user.
+	pub fn current() -> Result<Option<Self>, AuthError> {
+		let uid = getuid();
+		Self::from_uid(uid.as_raw())
 	}
 
 	/// Parses a line from the passwd file into a `User`.
