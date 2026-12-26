@@ -1,10 +1,13 @@
 use std::{
 	collections::{HashMap, HashSet},
-	io::{self, Read},
+	ffi::c_void,
+	io::{self},
+	num::NonZeroUsize,
 	os::fd::OwnedFd,
 };
 
 use bitflags::bitflags;
+use nix::sys::mman::munmap;
 
 use crate::xkb::{CompatSelector, XKBType, XkbKeyMap};
 
@@ -428,10 +431,25 @@ impl Keyboard {
 		self.state.set_raw_modifiers(modifiers, latched, locked);
 	}
 
-	pub fn load_configuration(&mut self, config: OwnedFd) -> io::Result<()> {
-		let mut raw_config_file = std::fs::File::from(config);
-		let mut raw_config = String::new();
-		raw_config_file.read_to_string(&mut raw_config)?;
+	pub fn load_configuration(&mut self, config: OwnedFd, size: usize) -> io::Result<()> {
+		let raw_config = unsafe {
+			let config_ptr = nix::sys::mman::mmap(
+				None,
+				NonZeroUsize::new(size).expect("Cursor buffer returned size of 0"),
+				nix::sys::mman::ProtFlags::PROT_READ,
+				nix::sys::mman::MapFlags::MAP_PRIVATE,
+				Some(&config),
+				0,
+			)
+			.expect("Failed to mmap cursor buffer") as *const u8;
+
+			let byte_vecs = std::slice::from_raw_parts(config_ptr, size);
+			let conf =
+				std::str::from_utf8(byte_vecs).map_err(|e| io::Error::other(format!("failed to parse: {}", e)))?;
+			let conf = conf.trim_end_matches("\0").to_string();
+			munmap(config_ptr as *mut c_void, size).expect("Failed to unmmap cursor buffer");
+			conf
+		};
 		let config = XkbKeyMap::from_str(&raw_config).map_err(io::Error::other)?;
 		self.configuration = Some(config);
 		Ok(())

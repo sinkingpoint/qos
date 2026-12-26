@@ -11,7 +11,7 @@ use bytestruct::{Endian, ReadFromWithEndian};
 use wayland::{
 	buffer::ReleaseEvent,
 	compositor::CreateSurfaceRequest,
-	keyboard::KeyboardEvent,
+	keyboard::{KeyMapEvent, KeyboardEvent},
 	pointer::PointerEvent,
 	surface::{AttachRequest, CommitRequest, DamageRequest, FrameCallbackEvent, FrameRequest},
 	types::WaylandPayload,
@@ -72,11 +72,15 @@ impl Window {
 			let packet = context.conn.recv_packet()?;
 			if packet.object_id == context.keyboard_id && packet.opcode == wayland::keyboard::KeyMapEvent::OPCODE {
 				// Handle keymap immediately since the keyboard won't send any other events until we do
+				let event = KeyMapEvent::read_from_with_endian(&mut Cursor::new(packet.payload), Endian::Little)?;
 				let mut fds = context.conn.drain_fds();
 				if fds.is_empty() {
 					return Err(io::Error::other("Expected fd for keymap event"));
 				}
-				context.keyboard.load_configuration(fds.remove(0))?;
+
+				context
+					.keyboard
+					.load_configuration(fds.remove(0), event.size as usize)?;
 				continue;
 			}
 
