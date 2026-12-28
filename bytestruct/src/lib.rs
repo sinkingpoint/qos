@@ -84,6 +84,36 @@ impl WriteToWithEndian for u8 {
 	}
 }
 
+impl ReadFromWithEndian for i8 {
+	fn read_from_with_endian<T: Read>(source: &mut T, _: Endian) -> io::Result<Self> {
+		i8::read_from(source)
+	}
+}
+
+impl ReadFrom for i8 {
+	fn read_from<T: Read>(source: &mut T) -> io::Result<Self> {
+		Ok(u8::read_from(source)? as i8)
+	}
+}
+
+impl Size for i8 {
+	fn size(&self) -> usize {
+		1
+	}
+}
+
+impl WriteTo for i8 {
+	fn write_to<T: Write>(&self, target: &mut T) -> io::Result<()> {
+		(*self as u8).write_to(target)
+	}
+}
+
+impl WriteToWithEndian for i8 {
+	fn write_to_with_endian<T: Write>(&self, target: &mut T, _endian: Endian) -> io::Result<()> {
+		i8::write_to(self, target)
+	}
+}
+
 impl ReadFromWithEndian for u16 {
 	fn read_from_with_endian<T: Read>(source: &mut T, endian: Endian) -> io::Result<Self> {
 		let mut buf = [0u8; 2];
