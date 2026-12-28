@@ -4,7 +4,7 @@ mod bdf;
 mod opentype;
 mod raster;
 pub use bdf::BdfFont;
-pub use opentype::OpenTypeFont;
+pub use opentype::{OpenTypeFont, SizedOpenTypeFont};
 
 pub trait Font {
 	/// Returns (width, height) of a rendered glyph in pixels
