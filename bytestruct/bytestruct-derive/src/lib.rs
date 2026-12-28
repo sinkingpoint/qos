@@ -3,8 +3,8 @@ extern crate proc_macro2;
 use std::str::FromStr;
 
 use proc_macro2::TokenStream;
-use quote::quote;
-use syn::{parse_macro_input, Data, DeriveInput};
+use quote::{format_ident, quote};
+use syn::{parse_macro_input, Data, DeriveInput, Fields};
 
 #[proc_macro_derive(ByteStruct, attributes(big_endian, little_endian))]
 pub fn derive_byte_struct(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
@@ -23,8 +23,18 @@ pub fn derive_byte_struct(input: proc_macro::TokenStream) -> proc_macro::TokenSt
 		let mut set_endian_fields = Vec::new();
 		let mut write_fields = Vec::new();
 		let mut prev_fields = Vec::new();
-		for field in data.fields.iter() {
-			let name = field.ident.as_ref().unwrap();
+		let mut names = Vec::new();
+		for (i, field) in data.fields.iter().enumerate() {
+			// Tuple struct fields have no name, so read them into made up locals and
+			// access them on `self` by index instead.
+			let name = field.ident.clone().unwrap_or_else(|| format_ident!("field_{}", i));
+			let accessor = match &field.ident {
+				Some(ident) => quote! { #ident },
+				None => {
+					let index = syn::Index::from(i);
+					quote! { #index }
+				}
+			};
 			let ty = &field.ty;
 
 			let type_name = quote! { #ty }.to_string();
@@ -52,15 +62,15 @@ pub fn derive_byte_struct(input: proc_macro::TokenStream) -> proc_macro::TokenSt
 
 			let write_field = if little_endian {
 				quote! {
-					<#ty as ::bytestruct::WriteToWithEndian>::write_to_with_endian(&self.#name, writer, ::bytestruct::Endian::Little)?;
+					<#ty as ::bytestruct::WriteToWithEndian>::write_to_with_endian(&self.#accessor, writer, ::bytestruct::Endian::Little)?;
 				}
 			} else if big_endian {
 				quote! {
-					<#ty as ::bytestruct::WriteToWithEndian>::write_to_with_endian(&self.#name, writer, ::bytestruct::Endian::Big)?;
+					<#ty as ::bytestruct::WriteToWithEndian>::write_to_with_endian(&self.#accessor, writer, ::bytestruct::Endian::Big)?;
 				}
 			} else {
 				quote! {
-					<#ty as ::bytestruct::WriteToWithEndian>::write_to_with_endian(&self.#name, writer, endian)?;
+					<#ty as ::bytestruct::WriteToWithEndian>::write_to_with_endian(&self.#accessor, writer, endian)?;
 				}
 			};
 
@@ -68,12 +78,14 @@ pub fn derive_byte_struct(input: proc_macro::TokenStream) -> proc_macro::TokenSt
 
 			set_endian_fields.push(read_field);
 			write_fields.push(write_field);
+			names.push(name);
 		}
 
-		let names = data.fields.iter().map(|field| {
-			let name = field.ident.as_ref().unwrap();
-			quote! {#name}
-		});
+		let construct = match &data.fields {
+			Fields::Named(_) => quote! { Self { #(#names),* } },
+			Fields::Unnamed(_) => quote! { Self(#(#names),*) },
+			Fields::Unit => quote! { Self },
+		};
 
 		let generics = input
 			.generics
@@ -102,9 +114,7 @@ pub fn derive_byte_struct(input: proc_macro::TokenStream) -> proc_macro::TokenSt
 				impl<#(#generics)*> ::bytestruct::ReadFrom for #name<#(#generic_names)*> {
 					fn read_from<R: ::std::io::Read>(source: &mut R) -> ::std::io::Result<Self> where Self: Sized {
 						#(#set_endian_fields)*
-						Ok(Self {
-							#(#names),*
-						})
+						Ok(#construct)
 					}
 				}
 
@@ -120,9 +130,7 @@ pub fn derive_byte_struct(input: proc_macro::TokenStream) -> proc_macro::TokenSt
 				impl<#(#generics)*> ::bytestruct::ReadFromWithEndian for #name<#(#generic_names)*> {
 					fn read_from_with_endian<R: ::std::io::Read>(source: &mut R, endian: ::bytestruct::Endian) -> ::std::io::Result<Self> where Self: Sized {
 						#(#set_endian_fields)*
-						Ok(Self {
-							#(#names),*
-						})
+						Ok(#construct)
 					}
 				}
 
