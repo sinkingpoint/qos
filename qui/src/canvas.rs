@@ -103,6 +103,14 @@ impl<'a> Canvas<'a> {
 		}
 	}
 
+	pub fn pixel_at(&self, x: i32, y: i32) -> Option<Color> {
+		if x >= 0 && x < self.width && y >= 0 && y < self.height {
+			let val = (*self.pixels)[(y * self.stride + x) as usize];
+			return Some(Color::from_raw(val));
+		}
+		None
+	}
+
 	// Draws text starting at x, with its baseline at y.
 	pub fn draw_text(&mut self, font: &dyn Font, x: i32, y: i32, text: &str, color: Color) {
 		let mut cursor_x = x;
@@ -204,5 +212,13 @@ impl Color {
 
 	pub const fn as_raw(&self) -> u32 {
 		self.0
+	}
+
+	pub fn mix(&self, other: Color, proportion: f64) -> Color {
+		let r = self.r() as f64 * proportion + other.r() as f64 * (1. - proportion);
+		let g = self.g() as f64 * proportion + other.g() as f64 * (1. - proportion);
+		let b = self.b() as f64 * proportion + other.b() as f64 * (1. - proportion);
+
+		Color::rgb(r as u8, g as u8, b as u8)
 	}
 }
