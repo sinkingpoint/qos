@@ -2,6 +2,7 @@ use crate::canvas::{Canvas, Color};
 
 mod bdf;
 mod opentype;
+mod raster;
 pub use bdf::BdfFont;
 pub use opentype::OpenTypeFont;
 
