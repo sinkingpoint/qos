@@ -2,13 +2,12 @@ use std::time::{Duration, Instant};
 
 use qui::{
 	Anchor, AppEvent, Color, Layer, LayerSurface, WaylandContext,
-	font::{BdfFont, Font},
+	font::{Font, OpenTypeFont, SizedOpenTypeFont},
 };
 
-const SPLEEN_BDF: &[u8] = include_bytes!("../assets/ter-u16n.bdf");
-
 fn main() -> std::io::Result<()> {
-	let font = BdfFont::from_bdf_data(SPLEEN_BDF).unwrap();
+	let font = OpenTypeFont::from_file("/usr/share/fonts/DejaVuSansMono.ttf").unwrap();
+	let font = SizedOpenTypeFont::new(font, 16);
 	let context = WaylandContext::connect()?;
 	let mut bar = LayerSurface::new_with_context(
 		context.clone(),
@@ -59,7 +58,7 @@ fn main() -> std::io::Result<()> {
 	}
 }
 
-fn draw_bar(bar: &mut LayerSurface, font: &BdfFont) {
+fn draw_bar(bar: &mut LayerSurface, font: &SizedOpenTypeFont) {
 	let Some(mut canvas) = bar.canvas() else {
 		return;
 	};

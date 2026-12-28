@@ -33,6 +33,7 @@ files:
   etc/netd/config.toml: configs/netd.conf.toml
   /etc/qinit/services: configs/services
   /home/colin: configs/home
+  /usr/share/fonts: configs/fonts
   /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem: /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
 modules:
   - kernel/drivers/net/ethernet/intel/e1000/e1000.ko.xz
