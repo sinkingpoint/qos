@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 wayland = { path = "../wayland" }
 bytestruct = { path = "../bytestruct" }
+bytestruct-derive = { path = "../bytestruct/bytestruct-derive" }
 nix = { workspace = true, features = ["mman", "socket", "uio", "fs"] }
 thiserror = { workspace = true }
 bitflags = { workspace = true }

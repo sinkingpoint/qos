@@ -1,7 +1,9 @@
 use crate::canvas::{Canvas, Color};
 
 mod bdf;
+mod opentype;
 pub use bdf::BdfFont;
+pub use opentype::OpenTypeFont;
 
 pub trait Font {
 	/// Returns (width, height) of a rendered glyph in pixels
