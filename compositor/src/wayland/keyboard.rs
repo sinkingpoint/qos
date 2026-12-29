@@ -6,7 +6,7 @@ use crate::wayland::types::{ClientEffect, Command, SubSystem, WaylandResult};
 
 pub use wayland::keyboard::{
 	KeyEnterEvent as KeyEnterCommand, KeyEvent as KeyEventPacket, KeyLeaveEvent as KeyLeaveCommand,
-	KeyMapEvent as KeyMapCommand, ModifiersEvent as ModifiersCommand,
+	KeyMapEvent as KeyMapCommand, ModifiersEvent as ModifiersCommand, RepeatInfo,
 };
 
 pub struct Keyboard;

@@ -77,6 +77,14 @@ pub struct ModifiersEvent {
 
 wayland_payload!(ModifiersEvent, opcode = 4);
 
+#[derive(Debug, ByteStruct)]
+pub struct RepeatInfo {
+	pub rate: i32,
+	pub delay: i32,
+}
+
+wayland_payload!(RepeatInfo, opcode = 5);
+
 crate::wayland_client_events!(KeyboardEvent {
 	KeyMapEvent::OPCODE    => KeyMap(WithFd<KeyMapEvent>),
 	KeyEnterEvent::OPCODE  => Enter(KeyEnterEvent),

@@ -4,12 +4,15 @@ use std::{
 	sync::Arc,
 };
 
-use wayland::seat::{GetKeyboardRequest, GetPointerRequest, ReleaseRequest};
+use wayland::{
+	seat::{GetKeyboardRequest, GetPointerRequest, ReleaseRequest},
+	types::WaylandPayload,
+};
 
 pub use wayland::seat::SeatCapabilities;
 
 use crate::wayland::{
-	keyboard::{KeyMapCommand, Keyboard},
+	keyboard::{KeyMapCommand, Keyboard, RepeatInfo},
 	pointer::Pointer,
 	types::{ClientEffect, Command, SubSystem, SubsystemType, WaylandResult},
 };
@@ -41,7 +44,7 @@ impl Command<Seat> for GetPointerRequest {
 }
 
 impl Command<Seat> for GetKeyboardRequest {
-	fn handle(self, connection: &Arc<UnixStream>, _seat: &mut Seat) -> WaylandResult<Option<ClientEffect>> {
+	fn handle(self, connection: &Arc<UnixStream>, seat: &mut Seat) -> WaylandResult<Option<ClientEffect>> {
 		let file = File::open("/etc/xkb/qwerty")?;
 		let size = file.metadata()?.len() as u32 + 1;
 		let keymap = WithFd {
@@ -49,6 +52,9 @@ impl Command<Seat> for GetKeyboardRequest {
 			fd: OwnedFd::from(file),
 		};
 		keymap.write_as_packet(self.new_id, connection)?;
+		if seat.version >= 4 {
+			RepeatInfo { rate: 20, delay: 500 }.write_as_packet(self.new_id, connection)?;
+		}
 		Ok(Some(ClientEffect::Register(
 			self.new_id,
 			SubsystemType::Keyboard(Keyboard),
