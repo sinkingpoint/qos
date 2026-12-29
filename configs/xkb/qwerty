@@ -21,11 +21,11 @@ xkb_keymap {
     type "ALPHABETIC" { modifiers = Shift+Lock; map[Shift] = 2; map[Lock] = 2; preserve[Lock] = Lock; level_name[1] = "Base"; level_name[2] = "Caps"; };
   };
   xkb_compat {
-    interpret Shift_L   { action = SetMods(modifiers=Shift); };
-    interpret Shift_R   { action = SetMods(modifiers=Shift); };
-    interpret Caps_Lock { action = LockMods(modifiers=Lock); };
-    interpret Control_L { action = SetMods(modifiers=Control); };
-    interpret Alt_L     { action = SetMods(modifiers=Mod1); };
+    interpret Shift_L   { action = SetMods(modifiers=Shift); repeat = False; };
+    interpret Shift_R   { action = SetMods(modifiers=Shift); repeat = False; };
+    interpret Caps_Lock { action = LockMods(modifiers=Lock); repeat = False; };
+    interpret Control_L { action = SetMods(modifiers=Control); repeat = False; };
+    interpret Alt_L     { action = SetMods(modifiers=Mod1); repeat = False; };
   };
   xkb_symbols {
     key <ESC>  { [ Escape ] };

@@ -331,13 +331,16 @@ pub struct XkbCompatEntry {
 	pub selector: Option<CompatSelector>,
 	pub virtual_modifier: Option<String>,
 	pub use_mod_maps: Option<String>,
-	pub repeat: Option<String>,
+	/// Whether holding the key repeats it.
+	pub repeat: bool,
 	pub action: String,
 	pub args: HashMap<String, String>,
 }
 
 impl XkbCompatEntry {
-	pub fn parse(input: &str) -> Result<Self, XkbError> {
+	/// Parses the body of an `interpret` block. `defaults` holds the `interpret.<field> = ...;` values that came before
+	/// it, which fill in any field the block doesn't set itself.
+	pub fn parse(input: &str, defaults: &HashMap<String, String>) -> Result<Self, XkbError> {
 		let mut lexer = Lexer::new(input);
 		let mut action = None;
 		let mut args = HashMap::new();
@@ -451,18 +454,31 @@ impl XkbCompatEntry {
 			}
 		}
 
+		let action = action.ok_or_else(|| {
+			XkbError::ExpectedLiteral(
+				lexer.position(),
+				"compat entry action".to_string(),
+				"action".to_string(),
+			)
+		})?;
+
+		let default = |field: &str| defaults.get(field).cloned();
+		let repeat = match repeat.or_else(|| default("repeat")) {
+			Some(repeat) => matches!(repeat.to_ascii_lowercase().as_str(), "true" | "on" | "yes"),
+			// The keymap doesn't say, so go by what the key does: keys that change the modifiers or group shouldn't
+			// repeat, or holding one would take the repeat over from the key held before it.
+			None => !matches!(
+				action.as_str(),
+				"SetMods" | "LatchMods" | "LockMods" | "SetGroup" | "LatchGroup" | "LockGroup"
+			),
+		};
+
 		Ok(Self {
 			selector: None,
-			action: action.ok_or_else(|| {
-				XkbError::ExpectedLiteral(
-					lexer.position(),
-					"compat entry action".to_string(),
-					"action".to_string(),
-				)
-			})?,
+			action,
 			args,
-			virtual_modifier,
-			use_mod_maps,
+			virtual_modifier: virtual_modifier.or_else(|| default("virtualModifier")),
+			use_mod_maps: use_mod_maps.or_else(|| default("useModMapMods")),
 			repeat,
 		})
 	}
@@ -971,7 +987,7 @@ impl XkbCompat {
 						"interpret block".to_string(),
 					)
 				})?;
-				let mut compat_entry = XkbCompatEntry::parse(block)?;
+				let mut compat_entry = XkbCompatEntry::parse(block, &interpret_args)?;
 				let selector = CompatSelector::parse(&name)?;
 				compat_entry.selector = Some(selector);
 				if let Some(entries) = entries.get_mut(&compat_entry.selector.as_ref().unwrap().name) {
@@ -1382,7 +1398,7 @@ mod tests {
 	#[test]
 	fn test_xkb_compat_entry() {
 		let input = "action = SetMods(modifiers=Shift);";
-		let compat_entry = super::XkbCompatEntry::parse(input).unwrap();
+		let compat_entry = super::XkbCompatEntry::parse(input, &std::collections::HashMap::new()).unwrap();
 		assert_eq!(compat_entry.action, "SetMods".to_string());
 		assert_eq!(compat_entry.args.len(), 1);
 		assert_eq!(compat_entry.args.get("modifiers").unwrap(), "Shift");
