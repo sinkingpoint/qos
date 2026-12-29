@@ -22,6 +22,10 @@ use std::{cell::RefCell, collections::HashMap, mem::take, rc::Rc};
 
 pub use output::DisplayGeometry;
 pub use types::WaylandPacket;
+use wayland::{
+	display::{ErrorEvent, WL_DISPLAY_OBJECT_ID},
+	types::{WaylandEncodedString, WaylandPayload},
+};
 
 use crate::{
 	VideoBuffer,
@@ -318,6 +322,25 @@ impl WaylandCompositor {
 			Err(types::WaylandError::IOError(e)) => eprintln!("Wayland IO error: {}", e),
 			Err(types::WaylandError::NixError(e)) => eprintln!("Wayland Nix error: {}", e),
 			Err(types::WaylandError::UnrecognisedObject) => eprintln!("Wayland: unrecognised object"),
+			Err(types::WaylandError::ProtocolError {
+				object_id,
+				code,
+				message,
+			}) => {
+				eprintln!("Wayland: client {} broke the protocol: {}", event.client_id, message);
+
+				// Tell the client why, then hang up on it. Shutting the socket down makes the event loop see the
+				// disconnect, which cleans the client up the same way as if it had left on its own.
+				let error = ErrorEvent {
+					object_id,
+					code,
+					message: WaylandEncodedString(message),
+				};
+				if let Err(e) = error.write_as_packet(WL_DISPLAY_OBJECT_ID, &client.connection) {
+					eprintln!("Wayland: failed to send error to client {}: {}", event.client_id, e);
+				}
+				client.connection.shutdown(std::net::Shutdown::Both).ok();
+			}
 		}
 	}
 }

@@ -1,5 +1,6 @@
 use std::{os::unix::net::UnixStream, sync::Arc};
 
+use wayland::display::ERROR_INVALID_OBJECT;
 use wayland::registry::BindRequest;
 use wayland::seat::{CapabilitiesEvent, NameEvent};
 use wayland::shm::FormatEvent;
@@ -21,12 +22,49 @@ use crate::wayland::{
 const SEAT_NAME: &str = "seat0";
 
 pub struct Registry {
+	id: u32,
+	globals: Vec<(&'static str, u32)>,
 	display_geometry: DisplayGeometry,
 }
 
 impl Registry {
-	pub fn new(display_geometry: DisplayGeometry) -> Self {
-		Self { display_geometry }
+	pub fn new(id: u32, globals: Vec<(&'static str, u32)>, display_geometry: DisplayGeometry) -> Self {
+		Self {
+			id,
+			globals,
+			display_geometry,
+		}
+	}
+
+	/// Checks that a bind is for a global we advertised, at a version we support.
+	fn validate_bind(&self, bind: &BindRequest) -> WaylandResult<()> {
+		let error = |message: String| WaylandError::ProtocolError {
+			object_id: self.id,
+			code: ERROR_INVALID_OBJECT,
+			message,
+		};
+
+		let Some((interface, version)) = self.globals.get(bind.name as usize) else {
+			return Err(error(format!("invalid global {}", bind.name)));
+		};
+
+		if *interface != bind.interface.as_str() {
+			return Err(error(format!(
+				"invalid interface for global {}: have {}, wanted {}",
+				bind.name,
+				interface,
+				bind.interface.as_str()
+			)));
+		}
+
+		if bind.version == 0 || bind.version > *version {
+			return Err(error(format!(
+				"invalid version for global {} ({}): have {}, wanted {}",
+				interface, bind.name, version, bind.version
+			)));
+		}
+
+		Ok(())
 	}
 }
 
@@ -41,6 +79,8 @@ wayland_interface!(Registry, RegistryRequest {
 
 impl Command<Registry> for BindRequest {
 	fn handle(self, connection: &Arc<UnixStream>, registry: &mut Registry) -> WaylandResult<Option<ClientEffect>> {
+		registry.validate_bind(&self)?;
+
 		match self.interface.as_ref() {
 			"wl_compositor" => Ok(Some(ClientEffect::Register(
 				self.new_id,

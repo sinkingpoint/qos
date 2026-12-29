@@ -61,6 +61,9 @@ pub enum WaylandError {
 	NixError(#[from] nix::Error),
 	#[error("Unrecognised object")]
 	UnrecognisedObject,
+	/// The client broke the protocol. It gets sent a wl_display.error, and is disconnected.
+	#[error("Protocol error on object {object_id} (code {code}): {message}")]
+	ProtocolError { object_id: u32, code: u32, message: String },
 }
 
 pub type WaylandResult<T> = Result<T, WaylandError>;

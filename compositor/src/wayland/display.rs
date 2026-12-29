@@ -86,7 +86,11 @@ impl Command<Display> for GetRegistryRequest {
 
 		Ok(Some(ClientEffect::Register(
 			self.registry_id,
-			SubsystemType::Registry(Registry::new(display.display_geometry.clone())),
+			SubsystemType::Registry(Registry::new(
+				self.registry_id,
+				display.globals.iter().map(|g| (g.name(), g.version())).collect(),
+				display.display_geometry.clone(),
+			)),
 		)))
 	}
 }
