@@ -1,7 +1,7 @@
 use bytestruct_derive::ByteStruct;
 use std::io;
 
-use crate::wayland_payload;
+use crate::{types::WaylandEncodedString, wayland_payload};
 
 #[derive(Debug, ByteStruct)]
 pub struct GetPointerRequest {
@@ -29,8 +29,17 @@ pub struct CapabilitiesEvent {
 
 wayland_payload!(CapabilitiesEvent, opcode = 0);
 
+/// The seat's name, such as "seat0", so a client can tell seats apart. Since version 2.
+#[derive(Debug, ByteStruct)]
+pub struct NameEvent {
+	pub name: WaylandEncodedString,
+}
+
+wayland_payload!(NameEvent, opcode = 1);
+
 crate::wayland_client_events!(SeatEvent {
 	CapabilitiesEvent::OPCODE => Capabilities(CapabilitiesEvent),
+	NameEvent::OPCODE => Name(NameEvent),
 });
 
 use bitflags::bitflags;

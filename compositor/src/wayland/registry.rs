@@ -1,9 +1,9 @@
 use std::{os::unix::net::UnixStream, sync::Arc};
 
 use wayland::registry::BindRequest;
-use wayland::seat::CapabilitiesEvent;
+use wayland::seat::{CapabilitiesEvent, NameEvent};
 use wayland::shm::FormatEvent;
-use wayland::types::WaylandPayload;
+use wayland::types::{WaylandEncodedString, WaylandPayload};
 
 use crate::wayland::{
 	DisplayGeometry,
@@ -16,6 +16,9 @@ use crate::wayland::{
 	xdg_wm_base::XdgWmBase,
 	zwlr_layer_shell_v1::ZwlrLayerShellV1,
 };
+
+/// There's only ever one seat, so it gets the conventional name for the first one.
+const SEAT_NAME: &str = "seat0";
 
 pub struct Registry {
 	display_geometry: DisplayGeometry,
@@ -64,6 +67,15 @@ impl Command<Registry> for BindRequest {
 					capabilities: (SeatCapabilities::KEYBOARD | SeatCapabilities::POINTER).bits(),
 				}
 				.write_as_packet(self.new_id, connection)?;
+
+				// The name event only exists from version 2, so older clients wouldn't know what it is.
+				if self.version >= 2 {
+					NameEvent {
+						name: WaylandEncodedString(SEAT_NAME.to_string()),
+					}
+					.write_as_packet(self.new_id, connection)?;
+				}
+
 				Ok(Some(ClientEffect::Register(
 					self.new_id,
 					SubsystemType::Seat(Seat { version: self.version }),
