@@ -4,9 +4,11 @@ use crate::{AppEvent, canvas::Canvas};
 
 mod button;
 mod scrollview;
+mod textbox;
 mod topbar;
 pub use button::{Button, ButtonEvent};
 pub use scrollview::{ScrollBarEvent, ScrollTarget, ScrollView, Scrollbar};
+pub use textbox::{TextBox, TextBoxEvent};
 pub use topbar::{TopBar, TopBarEvent};
 
 pub trait Widget {
