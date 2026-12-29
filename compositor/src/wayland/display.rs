@@ -32,7 +32,7 @@ impl Display {
 				SubsystemType::Compositor(Compositor),
 				SubsystemType::SharedMemory(SharedMemory),
 				SubsystemType::XdgWmBase(XdgWmBase),
-				SubsystemType::Seat(Seat),
+				SubsystemType::Seat(Seat { version: Seat::VERSION }),
 				SubsystemType::Output(Output),
 				SubsystemType::ZwlrLayerShellV1(ZwlrLayerShellV1),
 				SubsystemType::QosWindowStyleV1Shell(QosWindowStyleV1Shell),

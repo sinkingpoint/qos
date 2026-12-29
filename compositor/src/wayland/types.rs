@@ -460,10 +460,16 @@ impl Client {
 	// coordinates of the pointer into surface-local coordinates, which requires looking up the
 	// position of the surface and the position of the buffer attached to the surface.
 	pub fn send_enter_event(&self, serial: u32, top_level_id: u32, x: i32, y: i32) -> WaylandResult<()> {
-		let pointer_id = self
+		let (pointer_id, pointer_version) = self
 			.objects
 			.iter()
-			.find_map(|(id, s)| matches!(s, SubsystemType::Pointer(_)).then_some(*id))
+			.find_map(|(id, s)| {
+				if let SubsystemType::Pointer(s) = s {
+					Some((*id, s.version))
+				} else {
+					None
+				}
+			})
 			.ok_or(WaylandError::UnrecognisedObject)?;
 
 		let top_level = self
@@ -515,16 +521,25 @@ impl Client {
 			y: relative_y * 256,
 		};
 		enter_event.write_as_packet(pointer_id, &self.connection)?;
-		FrameEvent.write_as_packet(pointer_id, &self.connection)?;
+
+		if pointer_version >= 5 {
+			FrameEvent.write_as_packet(pointer_id, &self.connection)?;
+		}
 
 		Ok(())
 	}
 
 	pub fn send_leave_event(&self, serial: u32, top_level_id: u32) -> WaylandResult<()> {
-		let pointer_id = self
+		let (pointer_id, pointer_version) = self
 			.objects
 			.iter()
-			.find_map(|(id, s)| matches!(s, SubsystemType::Pointer(_)).then_some(*id))
+			.find_map(|(id, s)| {
+				if let SubsystemType::Pointer(s) = s {
+					Some((*id, s.version))
+				} else {
+					None
+				}
+			})
 			.ok_or(WaylandError::UnrecognisedObject)?;
 
 		let surface_id = self
@@ -532,16 +547,24 @@ impl Client {
 			.ok_or(WaylandError::UnrecognisedObject)?;
 		let leave_event = LeaveEvent { serial, surface_id };
 		leave_event.write_as_packet(pointer_id, &self.connection)?;
-		FrameEvent.write_as_packet(pointer_id, &self.connection)?;
+		if pointer_version >= 5 {
+			FrameEvent.write_as_packet(pointer_id, &self.connection)?;
+		}
 
 		Ok(())
 	}
 
 	pub fn send_move_event(&self, top_level_id: u32, x: i32, y: i32) -> WaylandResult<()> {
-		let pointer_id = self
+		let (pointer_id, pointer_version) = self
 			.objects
 			.iter()
-			.find_map(|(id, s)| matches!(s, SubsystemType::Pointer(_)).then_some(*id))
+			.find_map(|(id, s)| {
+				if let SubsystemType::Pointer(s) = s {
+					Some((*id, s.version))
+				} else {
+					None
+				}
+			})
 			.ok_or(WaylandError::UnrecognisedObject)?;
 		let top_level = self
 			.objects
@@ -593,19 +616,29 @@ impl Client {
 			y: relative_y * 256,
 		}
 		.write_as_packet(pointer_id, &self.connection)?;
-		FrameEvent.write_as_packet(pointer_id, &self.connection)?;
+		if pointer_version >= 5 {
+			FrameEvent.write_as_packet(pointer_id, &self.connection)?;
+		}
 		Ok(())
 	}
 
 	pub fn send_button_event(&self, event: ButtonEvent) -> WaylandResult<()> {
-		let pointer_id = self
+		let (pointer_id, pointer_version) = self
 			.objects
 			.iter()
-			.find_map(|(id, s)| matches!(s, SubsystemType::Pointer(_)).then_some(*id))
+			.find_map(|(id, s)| {
+				if let SubsystemType::Pointer(s) = s {
+					Some((*id, s.version))
+				} else {
+					None
+				}
+			})
 			.ok_or(WaylandError::UnrecognisedObject)?;
 
 		event.write_as_packet(pointer_id, &self.connection)?;
-		FrameEvent.write_as_packet(pointer_id, &self.connection)?;
+		if pointer_version >= 5 {
+			FrameEvent.write_as_packet(pointer_id, &self.connection)?;
+		}
 		Ok(())
 	}
 

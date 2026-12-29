@@ -11,7 +11,9 @@ use crate::{
 
 pub use wayland::pointer::ButtonEvent;
 
-pub struct Pointer;
+pub struct Pointer {
+	pub version: u32,
+}
 
 impl SubSystem for Pointer {
 	type Request = PointerRequest;

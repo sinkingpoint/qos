@@ -64,7 +64,10 @@ impl Command<Registry> for BindRequest {
 					capabilities: (SeatCapabilities::KEYBOARD | SeatCapabilities::POINTER).bits(),
 				}
 				.write_as_packet(self.new_id, connection)?;
-				Ok(Some(ClientEffect::Register(self.new_id, SubsystemType::Seat(Seat))))
+				Ok(Some(ClientEffect::Register(
+					self.new_id,
+					SubsystemType::Seat(Seat { version: self.version }),
+				)))
 			}
 			"wl_output" => {
 				registry

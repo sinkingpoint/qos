@@ -15,10 +15,13 @@ use crate::wayland::{
 };
 use wayland::types::WithFd;
 
-pub struct Seat;
+pub struct Seat {
+	pub version: u32,
+}
 
 impl SubSystem for Seat {
 	type Request = WlSeatRequest;
+	const VERSION: u32 = 5;
 	const NAME: &'static str = "wl_seat";
 }
 
@@ -29,10 +32,10 @@ wayland_interface!(Seat, WlSeatRequest {
 });
 
 impl Command<Seat> for GetPointerRequest {
-	fn handle(self, _connection: &Arc<UnixStream>, _seat: &mut Seat) -> WaylandResult<Option<ClientEffect>> {
+	fn handle(self, _connection: &Arc<UnixStream>, seat: &mut Seat) -> WaylandResult<Option<ClientEffect>> {
 		Ok(Some(ClientEffect::Register(
 			self.new_id,
-			SubsystemType::Pointer(Pointer),
+			SubsystemType::Pointer(Pointer { version: seat.version }),
 		)))
 	}
 }
