@@ -1,3 +1,35 @@
+use std::ops::RangeInclusive;
+
+// Keysyms that map onto characters, from the keysym-to-Unicode rules in xkbcommon's keysym-utf.c.
+
+/// Printable ASCII and Latin-1 keysyms have the same value as their character.
+const ASCII_PRINTABLE_KEYSYMS: RangeInclusive<u32> = 0x0020..=0x007e;
+const LATIN1_PRINTABLE_KEYSYMS: RangeInclusive<u32> = 0x00a0..=0x00ff;
+
+const KP_SPACE_KEYSYM: u32 = 0xff80;
+
+/// Keys whose low 7 bits are the ASCII control or printable character they type.
+const BACKSPACE_TAB_LINEFEED_CLEAR_KEYSYMS: RangeInclusive<u32> = 0xff08..=0xff0b;
+const KP_MULTIPLY_TO_KP_9_KEYSYMS: RangeInclusive<u32> = 0xffaa..=0xffb9;
+const RETURN_KEYSYM: u32 = 0xff0d;
+const ESCAPE_KEYSYM: u32 = 0xff1b;
+const DELETE_KEYSYM: u32 = 0xffff;
+const KP_TAB_KEYSYM: u32 = 0xff89;
+const KP_ENTER_KEYSYM: u32 = 0xff8d;
+const KP_EQUAL_KEYSYM: u32 = 0xffbd;
+const ASCII_MASK: u32 = 0x7f;
+
+/// Every other Unicode character has a keysym of this offset plus its code point.
+const UNICODE_KEYSYM_OFFSET: u32 = 0x0100_0000;
+const UNICODE_KEYSYMS: RangeInclusive<u32> = 0x0100_0000..=0x0110_ffff;
+/// Surrogates aren't characters on their own, so their keysyms don't map to anything.
+const UNICODE_SURROGATE_KEYSYMS: RangeInclusive<u32> = 0x0100_d800..=0x0100_dfff;
+
+/// XF86Numeric0 to XF86Numeric9, which type the digits 0 to 9.
+const XF86_NUMERIC_DIGIT_KEYSYMS: RangeInclusive<u32> = 0x1008_1200..=0x1008_1209;
+const XF86_NUMERIC_STAR_KEYSYM: u32 = 0x1008_120a;
+const XF86_NUMERIC_POUND_KEYSYM: u32 = 0x1008_120b;
+
 macro_rules! named_int_enum {
     (
         $(#[$outer:meta])*
@@ -43,41 +75,41 @@ macro_rules! named_int_enum {
                 let keysym: $Type = self.into();
                 let keysym_u32 = keysym as u32;
 
-                if (0x0020..=0x007e).contains(&keysym_u32) || (0x00a0..=0x00ff).contains(&keysym_u32) {
+                if ASCII_PRINTABLE_KEYSYMS.contains(&keysym_u32) || LATIN1_PRINTABLE_KEYSYMS.contains(&keysym_u32) {
                     return Some(keysym_u32);
                 }
 
-                if keysym_u32 == 0xff80 {
-                    return Some(0x20);
+                if keysym_u32 == KP_SPACE_KEYSYM {
+                    return Some(' ' as u32);
                 }
 
-                if ((0xff08..=0xff0b).contains(&keysym_u32))
-                    || ((0xffaa..=0xffb9).contains(&keysym_u32))
-                    || keysym_u32 == 0xff0d
-                    || keysym_u32 == 0xff1b
-                    || keysym_u32 == 0xffff
-                    || keysym_u32 == 0xff89
-                    || keysym_u32 == 0xff8d
-                    || keysym_u32 == 0xffbd
+                if BACKSPACE_TAB_LINEFEED_CLEAR_KEYSYMS.contains(&keysym_u32)
+                    || KP_MULTIPLY_TO_KP_9_KEYSYMS.contains(&keysym_u32)
+                    || keysym_u32 == RETURN_KEYSYM
+                    || keysym_u32 == ESCAPE_KEYSYM
+                    || keysym_u32 == DELETE_KEYSYM
+                    || keysym_u32 == KP_TAB_KEYSYM
+                    || keysym_u32 == KP_ENTER_KEYSYM
+                    || keysym_u32 == KP_EQUAL_KEYSYM
                 {
-                    return Some(keysym_u32 & 0x7f);
+                    return Some(keysym_u32 & ASCII_MASK);
                 }
 
-                if (0x0100d800..=0x0100dfff).contains(&keysym_u32) {
+                if UNICODE_SURROGATE_KEYSYMS.contains(&keysym_u32) {
                     return None;
                 }
 
-                if (0x01000000..=0x0110ffff).contains(&keysym_u32) {
-                    return Some(keysym_u32 - 0x01000000);
+                if UNICODE_KEYSYMS.contains(&keysym_u32) {
+                    return Some(keysym_u32 - UNICODE_KEYSYM_OFFSET);
                 }
 
-                if (0x10081200..=0x10081209).contains(&keysym_u32) {
-                    return Some(keysym_u32 - 0x10081200 + 0x30);
+                if XF86_NUMERIC_DIGIT_KEYSYMS.contains(&keysym_u32) {
+                    return Some(keysym_u32 - XF86_NUMERIC_DIGIT_KEYSYMS.start() + '0' as u32);
                 }
 
                 match keysym_u32 {
-                    0x1008120a => return Some(0x2a),
-                    0x1008120b => return Some(0x23),
+                    XF86_NUMERIC_STAR_KEYSYM => return Some('*' as u32),
+                    XF86_NUMERIC_POUND_KEYSYM => return Some('#' as u32),
                     _ => {}
                 }
 
