@@ -3,13 +3,19 @@ use std::{
 	ffi::c_void,
 	io::{self},
 	num::NonZeroUsize,
+	ops::Sub,
 	os::fd::OwnedFd,
+	time::{Duration, Instant},
 };
 
 use bitflags::bitflags;
 use nix::sys::mman::munmap;
+use wayland::keyboard::RepeatInfo;
 
-use crate::xkb::{CompatSelector, XKBType, XkbKeyMap};
+use crate::{
+	KeySym,
+	xkb::{CompatSelector, XKBType, XkbKeyMap},
+};
 
 bitflags! {
 	#[derive(Debug, Clone, Copy, PartialEq)]
@@ -117,6 +123,7 @@ struct State {
 	group: u32,
 	latched_group: Option<GroupTransform>,
 	locked_group: Option<GroupTransform>,
+	held_key: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -410,6 +417,9 @@ impl State {
 pub struct Keyboard {
 	state: State,
 	configuration: Option<XkbKeyMap>,
+	repeat_info: Option<RepeatInfo>,
+	start_hold_time: Instant,
+	last_repeat_time: Instant,
 }
 
 impl Keyboard {
@@ -422,9 +432,44 @@ impl Keyboard {
 				group: 1,
 				latched_group: None,
 				locked_group: None,
+				held_key: None,
 			},
 			configuration: None,
+			repeat_info: None,
+			start_hold_time: Instant::now(),
+			last_repeat_time: Instant::now(),
 		}
+	}
+
+	pub fn next_repeat_key_time(&self) -> Option<Duration> {
+		let repeat_info = self.repeat_info.as_ref()?;
+		self.state.held_key?;
+
+		if repeat_info.rate <= 0 {
+			return None;
+		}
+
+		let delay = Duration::from_millis(repeat_info.delay as u64);
+		let time_between_repeats = Duration::from_millis(1000) / repeat_info.rate as u32;
+
+		// Check if we're still waiting for the first repeat.
+		let time_since_start_hold = Instant::now().sub(self.start_hold_time);
+		if time_since_start_hold < delay {
+			return Some(delay - time_since_start_hold);
+		}
+
+		// Otherwise, check how long until the next one.
+		let time_since_last_repeat = Instant::now().sub(self.last_repeat_time);
+		if time_since_last_repeat > time_between_repeats {
+			// We skipped one :(
+			return Some(Duration::from_micros(0));
+		}
+
+		Some(time_between_repeats - time_since_last_repeat)
+	}
+
+	pub fn set_repeat_info(&mut self, repeat_info: RepeatInfo) {
+		self.repeat_info = Some(repeat_info);
 	}
 
 	pub fn set_raw_modifiers(&mut self, modifiers: u32, latched: u32, locked: u32) {
@@ -455,92 +500,122 @@ impl Keyboard {
 		Ok(())
 	}
 
+	pub fn resolve_keycode(&self, keycode: u32) -> Option<crate::xkb::KeySym> {
+		let Some(config) = &self.configuration else {
+			return None;
+		};
+
+		let xkb_code = keycode + 8; // XKB keycodes are offset by 8
+		let xkb_key_name = config
+			.key_codes
+			.keys
+			.iter()
+			.find(|(_, code)| *code == xkb_code)
+			.map(|(name, _)| name.clone())?;
+
+		let alias = config.key_codes.aliases.get(&xkb_key_name);
+		let key_sym = match config.symbols.keys.get(&xkb_key_name) {
+			Some(symbols) => symbols,
+			None => alias.and_then(|alias| config.symbols.keys.get(alias))?,
+		};
+
+		let group_string = format!("Group{}", self.state.effective_group());
+		let map = if !key_sym.symbols.is_empty() {
+			&key_sym.symbols
+		} else if let Some(map) = key_sym.grouped_symbols.get(&group_string) {
+			map
+		} else {
+			key_sym.grouped_symbols.get("Group1")?
+		};
+
+		let explicit_type = key_sym
+			.grouped_type_names
+			.get(&group_string)
+			.or(key_sym.type_name.as_ref())
+			.or_else(|| config.symbols.grouped_key_type_names.get(&group_string))
+			.or(config.symbols.key_type_name.as_ref())
+			.cloned();
+
+		let level = if let Some(type_name) = explicit_type {
+			self.state.compute_level_for_type_name(config, &type_name)
+		} else {
+			self.state.infer_level_without_explicit_type(config, map)
+		};
+		let selected_keysym = if level >= map.len() {
+			map.last().unwrap()
+		} else {
+			&map[level]
+		};
+
+		Some(*selected_keysym)
+	}
+
+	pub fn update_repeat_time(&mut self) {
+		if self.state.held_key.is_some() {
+			self.last_repeat_time = Instant::now();
+		};
+	}
+
+	pub fn held_key(&self) -> Option<(u32, Option<KeySym>)> {
+		Some((self.state.held_key?, self.resolve_keycode(self.state.held_key?)))
+	}
+
 	pub fn handle_event(&mut self, keycode: u32, pressed: bool) -> Option<crate::xkb::KeySym> {
-		if let Some(config) = &self.configuration {
-			let mut saw_latch_action = false;
+		let Some(config) = &self.configuration else {
+			return None;
+		};
 
-			let xkb_code = keycode + 8; // XKB keycodes are offset by 8
-			let xkb_key_name = config
-				.key_codes
-				.keys
-				.iter()
-				.find(|(_, code)| *code == xkb_code)
-				.map(|(name, _)| name.clone())?;
+		let key_sym = self.resolve_keycode(keycode)?;
+		let key_name = key_sym.name();
 
-			let alias = config.key_codes.aliases.get(&xkb_key_name);
-			let key_sym = match config.symbols.keys.get(&xkb_key_name) {
-				Some(symbols) => symbols,
-				None => alias.and_then(|alias| config.symbols.keys.get(alias))?,
-			};
-
-			let group_string = format!("Group{}", self.state.effective_group());
-			let map = if !key_sym.symbols.is_empty() {
-				&key_sym.symbols
-			} else if let Some(map) = key_sym.grouped_symbols.get(&group_string) {
-				map
-			} else {
-				key_sym.grouped_symbols.get("Group1")?
-			};
-
-			let explicit_type = key_sym
-				.grouped_type_names
-				.get(&group_string)
-				.or(key_sym.type_name.as_ref())
-				.or_else(|| config.symbols.grouped_key_type_names.get(&group_string))
-				.or(config.symbols.key_type_name.as_ref())
-				.cloned();
-
-			let level = if let Some(type_name) = explicit_type {
-				self.state.compute_level_for_type_name(config, &type_name)
-			} else {
-				self.state.infer_level_without_explicit_type(config, map)
-			};
-			let selected_keysym = if level >= map.len() {
-				map.last().unwrap()
-			} else {
-				&map[level]
-			};
-			let key_name = selected_keysym.name();
-
-			if let Some(compat_entries) = config.compat.entries.get(key_name) {
-				for compat_entry in compat_entries {
-					let selector_matches = compat_entry
-						.selector
-						.as_ref()
-						.map(|s| self.state.matches_selector(s))
-						.unwrap_or(true);
-
-					if !selector_matches {
-						continue;
-					}
-
-					match compat_entry.action.as_str() {
-						"SetMods" => self.state.handle_set_mods(&compat_entry.args, pressed),
-						"LatchMods" => {
-							saw_latch_action = true;
-							self.state.handle_latch_mods(&compat_entry.args, pressed)
-						}
-						"LockMods" => self.state.handle_lock_mods(&compat_entry.args, pressed),
-						"SetGroup" => self.state.handle_set_group(&compat_entry.args, pressed),
-						"LatchGroup" => {
-							saw_latch_action = true;
-							self.state.handle_latch_group(&compat_entry.args, pressed)
-						}
-						"LockGroup" => self.state.handle_lock_group(&compat_entry.args, pressed),
-						_ => {}
-					}
-
-					break;
+		let mut saw_latch_action = false;
+		let mut does_repeat = true;
+		if let Some(compat_entries) = config.compat.entries.get(key_name)
+			&& let Some(compat_entry) = compat_entries.iter().find(|e| {
+				e.selector
+					.as_ref()
+					.map(|s| self.state.matches_selector(s))
+					.unwrap_or(true)
+			}) {
+			does_repeat = compat_entry.repeat;
+			match compat_entry.action.as_str() {
+				"SetMods" => self.state.handle_set_mods(&compat_entry.args, pressed),
+				"LatchMods" => {
+					saw_latch_action = true;
+					self.state.handle_latch_mods(&compat_entry.args, pressed)
 				}
+				"LockMods" => self.state.handle_lock_mods(&compat_entry.args, pressed),
+				"SetGroup" => self.state.handle_set_group(&compat_entry.args, pressed),
+				"LatchGroup" => {
+					saw_latch_action = true;
+					self.state.handle_latch_group(&compat_entry.args, pressed)
+				}
+				"LockGroup" => self.state.handle_lock_group(&compat_entry.args, pressed),
+				_ => {}
 			}
-
-			if pressed && !saw_latch_action {
-				self.state.consume_latched();
-			}
-
-			return Some(*selected_keysym);
 		}
 
-		None
+		if pressed && !saw_latch_action {
+			self.state.consume_latched();
+		}
+
+		if pressed && does_repeat {
+			if matches!(self.state.held_key, Some(held_key) if held_key != keycode ) || self.state.held_key.is_none() {
+				self.last_repeat_time = Instant::now();
+				self.start_hold_time = Instant::now();
+			}
+			self.state.held_key = Some(keycode);
+		} else if let Some(held_key) = self.state.held_key
+			&& held_key == keycode
+			&& !pressed
+		{
+			self.state.held_key = None;
+		}
+
+		Some(key_sym)
+	}
+
+	pub fn clear_held_key(&mut self) {
+		self.state.held_key = None;
 	}
 }

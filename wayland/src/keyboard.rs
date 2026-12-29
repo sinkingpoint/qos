@@ -91,4 +91,5 @@ crate::wayland_client_events!(KeyboardEvent {
 	KeyLeaveEvent::OPCODE  => Leave(KeyLeaveEvent),
 	KeyEvent::OPCODE       => Key(KeyEvent),
 	ModifiersEvent::OPCODE => Modifiers(ModifiersEvent),
+	RepeatInfo::OPCODE => Repeat(RepeatInfo),
 });

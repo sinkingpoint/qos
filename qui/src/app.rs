@@ -27,7 +27,11 @@ impl App {
 	}
 
 	pub fn poll<Fd: AsFd>(&mut self, user_fds: &[Fd]) -> io::Result<Pollable> {
-		let timeout = self.scene.next_wakeup();
+		// Wake up for whichever comes first: something in the scene, or the next key repeat.
+		let timeout = match (self.scene.next_wakeup(), self.window.next_keyboard_repeat_wakeup()) {
+			(Some(scene), Some(repeat)) => Some(scene.min(repeat)),
+			(scene, repeat) => scene.or(repeat),
+		};
 
 		let fd = self.window.fd();
 		let mut fds = vec![PollFd::new(&fd, PollFlags::POLLIN)];
@@ -38,7 +42,11 @@ impl App {
 
 		let n_ready = poll(&mut fds, timeout)?;
 		if n_ready == 0 {
-			return Ok(Pollable::None);
+			// Timed out. Nothing came in, but a key repeat may now be due.
+			return Ok(match self.window.try_poll()? {
+				Some((idx, ev)) => Pollable::WidgetEvent(idx, ev),
+				None => Pollable::None,
+			});
 		}
 
 		if fds[0].any().unwrap_or_default() {

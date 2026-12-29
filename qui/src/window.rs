@@ -11,7 +11,7 @@ use bytestruct::{Endian, ReadFromWithEndian};
 use wayland::{
 	buffer::ReleaseEvent,
 	compositor::CreateSurfaceRequest,
-	keyboard::{KeyMapEvent, KeyboardEvent},
+	keyboard::{KeyMapEvent, KeyboardEvent, RepeatInfo},
 	pointer::PointerEvent,
 	qos_window_style_v1::{GetWindowShapeRequest, SetWindowCornerRadiusRequest},
 	surface::{AttachRequest, CommitRequest, DamageRequest, FrameCallbackEvent, FrameRequest},
@@ -96,6 +96,12 @@ impl Window {
 				continue;
 			}
 
+			if packet.object_id == context.keyboard_id && packet.opcode == RepeatInfo::OPCODE {
+				let event = RepeatInfo::read_from_with_endian(&mut Cursor::new(packet.payload), Endian::Little)?;
+				context.keyboard.set_repeat_info(event);
+				continue;
+			}
+
 			if packet.object_id == xdg_surface_id && packet.opcode == ConfigureEvent::OPCODE {
 				let event = ConfigureEvent::read_from_with_endian(&mut Cursor::new(&packet.payload), Endian::Little)?;
 				AckConfigureRequest { serial: event.serial }.write_as_packet(xdg_surface_id, &context.conn.stream)?;
@@ -129,6 +135,10 @@ impl Window {
 		})
 	}
 
+	pub fn next_keyboard_repeat_wakeup(&self) -> Option<Duration> {
+		self.context.borrow().keyboard.next_repeat_key_time()
+	}
+
 	pub fn canvas(&mut self) -> Option<Canvas<'_>> {
 		self.buffers.canvas()
 	}
@@ -151,6 +161,11 @@ impl Window {
 
 	pub fn poll(&mut self, timeout: Option<Duration>) -> io::Result<Option<(u32, ContextEvent)>> {
 		self.context.borrow_mut().poll(timeout)
+	}
+
+	/// Like `poll`, but never waits: returns an event only if one is ready now.
+	pub fn try_poll(&mut self) -> io::Result<Option<(u32, ContextEvent)>> {
+		self.context.borrow_mut().try_poll()
 	}
 
 	pub fn fd(&self) -> Arc<UnixStream> {

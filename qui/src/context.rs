@@ -12,7 +12,7 @@ use bytestruct::{Endian, ReadFromWithEndian};
 use wayland::{
 	connection::WaylandConnection,
 	display::{GetRegistryRequest, SyncRequest, WL_DISPLAY_OBJECT_ID},
-	keyboard::KeyboardEvent,
+	keyboard::{KeyboardEvent, RepeatInfo},
 	pointer::PointerEvent,
 	registry::{BindRequest, GlobalEvent},
 	seat::{GetKeyboardRequest, GetPointerRequest},
@@ -98,6 +98,27 @@ impl WaylandContext {
 			return Ok(Some(event));
 		}
 
+		// Repeats go to the focused surface, like real key events, so that windows recognise them as theirs.
+		if let Some(focus) = self.keyboard_focus
+			&& let Some(time) = self.keyboard.next_repeat_key_time()
+			&& let Some((held_keycode, held_keysym)) = self.keyboard.held_key()
+			&& time.is_zero()
+		{
+			self.keyboard.update_repeat_time();
+			return Ok(Some((
+				focus,
+				ContextEvent::Keyboard(
+					KeyboardEvent::Key(wayland::keyboard::KeyEvent {
+						serial: 0,
+						time: 0,
+						key: held_keycode,
+						state: 1,
+					}),
+					held_keysym,
+				),
+			)));
+		}
+
 		Ok(None)
 	}
 
@@ -116,7 +137,16 @@ impl WaylandContext {
 				KeyboardEvent::Modifiers(e) => {
 					self.keyboard.set_raw_modifiers(e.depressed, e.latched, e.locked);
 				}
-				KeyboardEvent::Leave(_) => self.keyboard_focus = None,
+				KeyboardEvent::Repeat(r) => {
+					self.keyboard.set_repeat_info(RepeatInfo {
+						rate: r.rate,
+						delay: r.delay,
+					});
+				}
+				KeyboardEvent::Leave(_) => {
+					self.keyboard_focus = None;
+					self.keyboard.clear_held_key();
+				}
 			}
 
 			if let Some(focus) = self.keyboard_focus {
