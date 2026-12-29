@@ -35,6 +35,7 @@ pub struct Scene {
 	pending: Vec<SceneEvent>,
 	width: i32,
 	height: i32,
+	focused_widget_idx: Option<usize>,
 }
 
 impl Scene {
@@ -44,6 +45,7 @@ impl Scene {
 			pending: Vec::new(),
 			width,
 			height,
+			focused_widget_idx: None,
 		}
 	}
 
@@ -67,12 +69,46 @@ impl Scene {
 	}
 
 	pub fn handle_event(&mut self, event: &AppEvent) {
+		match event {
+			AppEvent::Focus => return,
+			AppEvent::Unfocus => {
+				if let Some(idx) = self.focused_widget_idx.take() {
+					self.pending.extend(
+						self.widgets[idx]
+							.widget
+							.handle_event_any(event)
+							.into_iter()
+							.map(|e| SceneEvent(idx, e)),
+					);
+				}
+				return;
+			}
+			_ => {}
+		}
+
+		let mut shifted_focus = false;
+		let mut clicked_focusable = false;
+		let mut old_focus = None;
 		for (i, container) in self.widgets.iter_mut().enumerate() {
 			let translated = translate_event(event, container.boundary.x, container.boundary.y);
 			match &translated {
 				AppEvent::PointerMotion { x, y } | AppEvent::PointerButton { x, y, .. }
 					if (*x < 0 || *x >= container.boundary.width || *y < 0 || *y >= container.boundary.height) =>
 				{
+					continue;
+				}
+				AppEvent::PointerButton {
+					pressed: true, x, y, ..
+				} if container.widget.can_take_focus() => {
+					// We clicked inside a widget, focus it.
+					clicked_focusable = true;
+					if self.focused_widget_idx != Some(i) {
+						old_focus = self.focused_widget_idx.take();
+						self.focused_widget_idx = Some(i);
+						shifted_focus = true;
+					}
+				}
+				AppEvent::Keyboard { .. } if self.focused_widget_idx != Some(i) => {
 					continue;
 				}
 				_ => {}
@@ -85,6 +121,44 @@ impl Scene {
 					.into_iter()
 					.map(|e| SceneEvent(i, e)),
 			);
+		}
+
+		// If we moved focus, send an unfocus event to the old one
+		if let Some(idx) = old_focus {
+			self.pending.extend(
+				self.widgets[idx]
+					.widget
+					.handle_event_any(&AppEvent::Unfocus)
+					.into_iter()
+					.map(|e| SceneEvent(idx, e)),
+			);
+		}
+
+		if let Some(idx) = self.focused_widget_idx
+			&& shifted_focus
+		{
+			self.pending.extend(
+				self.widgets[idx]
+					.widget
+					.handle_event_any(&AppEvent::Focus)
+					.into_iter()
+					.map(|e| SceneEvent(idx, e)),
+			);
+		}
+
+		let is_press = matches!(event, AppEvent::PointerButton { pressed: true, .. });
+		if is_press && !clicked_focusable {
+			// We clicked, but not inside a widget that can take focus. Clear it.
+			if let Some(widget) = self.focused_widget_idx {
+				self.pending.extend(
+					self.widgets[widget]
+						.widget
+						.handle_event_any(&AppEvent::Unfocus)
+						.into_iter()
+						.map(|e| SceneEvent(widget, e)),
+				);
+			}
+			self.focused_widget_idx = None;
 		}
 	}
 
@@ -119,5 +193,9 @@ impl Widget for Scene {
 
 	fn size_hint(&self) -> (i32, i32) {
 		(self.width, self.height)
+	}
+
+	fn can_take_focus(&self) -> bool {
+		self.widgets.iter().any(|w| w.widget.can_take_focus())
 	}
 }

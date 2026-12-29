@@ -48,7 +48,7 @@ fn main() -> std::io::Result<()> {
 				}
 			}
 			AppEvent::Close => break,
-			AppEvent::Resize { .. } => {}
+			AppEvent::Resize { .. } | AppEvent::Focus | AppEvent::Unfocus => {}
 		}
 
 		// Drain bar events non-blocking so its socket doesn't fill up.

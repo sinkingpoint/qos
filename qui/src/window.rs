@@ -290,6 +290,8 @@ pub enum AppEvent {
 		width: i32,
 		height: i32,
 	},
+	Focus,
+	Unfocus,
 	Close,
 }
 

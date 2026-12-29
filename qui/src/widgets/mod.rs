@@ -21,6 +21,11 @@ pub trait Widget {
 	fn next_wakeup(&self) -> Option<Duration> {
 		None
 	}
+
+	// Returns true if this widget can take focus.
+	fn can_take_focus(&self) -> bool {
+		false
+	}
 }
 
 /// Type-erased wrapper so Scene can hold heterogeneous widgets in a Vec.
@@ -30,6 +35,7 @@ pub(crate) trait AnyWidget {
 	fn size_hint(&self) -> (i32, i32);
 	fn next_wakeup(&self) -> Option<Duration>;
 	fn needs_render(&self) -> bool;
+	fn can_take_focus(&self) -> bool;
 }
 
 impl<W: Widget> AnyWidget for W {
@@ -53,5 +59,9 @@ impl<W: Widget> AnyWidget for W {
 
 	fn needs_render(&self) -> bool {
 		<Self as Widget>::needs_render(self)
+	}
+
+	fn can_take_focus(&self) -> bool {
+		<Self as Widget>::can_take_focus(self)
 	}
 }
