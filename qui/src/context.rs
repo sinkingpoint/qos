@@ -1,6 +1,6 @@
 use std::{
 	cell::RefCell,
-	collections::VecDeque,
+	collections::{HashMap, VecDeque},
 	env,
 	io::{self, Cursor},
 	os::{fd::OwnedFd, unix::net::UnixStream},
@@ -16,8 +16,9 @@ use wayland::{
 	output::ModeEvent,
 	pointer::PointerEvent,
 	registry::{BindRequest, GlobalEvent},
-	seat::{GetKeyboardRequest, GetPointerRequest},
-	types::{WaylandEncodedString, WaylandPayload},
+	seat::{GetKeyboardRequest, GetPointerRequest, SeatEvent},
+	shm::ShmEvent,
+	types::{WaylandEncodedString, WaylandEvents, WaylandPayload},
 	xdg_wm_base::{PongRequest, XdgWmBaseEvent},
 };
 
@@ -25,6 +26,7 @@ use crate::keyboard::Keyboard;
 
 pub struct WaylandContext {
 	pub(crate) conn: WaylandConnection,
+	registry_id: u32,
 	pub(crate) globals: BoundGlobals,
 	pub(crate) pointer_id: u32,
 	pub(crate) keyboard_id: u32,
@@ -35,6 +37,7 @@ pub struct WaylandContext {
 	keyboard_focus: Option<u32>,
 	mouse_focus: Option<u32>,
 	last_mouse_surface: Option<u32>,
+	fd_counts: HashMap<u32, fn(u16) -> usize>,
 }
 
 /// wl_output.mode's flag for the output's current mode, as opposed to one it merely supports.
@@ -63,7 +66,8 @@ impl WaylandContext {
 		let mut next_obj_id = ObjectId(3);
 		GetRegistryRequest { registry_id }.write_as_packet(WL_DISPLAY_OBJECT_ID, &conn.stream)?;
 
-		let globals = bind_globals(&mut conn, registry_id, &mut next_obj_id)?;
+		let mut fd_counts = HashMap::new();
+		let globals = bind_globals(&mut conn, registry_id, &mut next_obj_id, &mut fd_counts)?;
 		let seat_id = globals.seat.ok_or_else(|| io::Error::other("no wl_seat advertised"))?;
 
 		// wl_seat.get_pointer
@@ -75,6 +79,7 @@ impl WaylandContext {
 
 		Ok(Rc::new(RefCell::new(Self {
 			conn,
+			registry_id,
 			globals,
 			pointer_id,
 			keyboard_id,
@@ -85,7 +90,54 @@ impl WaylandContext {
 			mouse_focus: None,
 			last_mouse_surface: None,
 			keyboard: Keyboard::new(),
+			fd_counts,
 		})))
+	}
+
+	/// Binds a global that qui doesn't bind itself, for protocols qui knows nothing about. Returns the new object's id.
+	/// Fails if the compositor didn't advertise the interface, or advertised an older version than the one asked for.
+	pub fn bind_global<E: WaylandEvents>(&mut self, iface: &str, version: u32) -> io::Result<u32> {
+		let Some((name, _, advertised_version)) = self.globals.available_globals.iter().find(|(_, i, _)| i == iface)
+		else {
+			return Err(io::Error::new(
+				io::ErrorKind::NotFound,
+				format!("the compositor doesn't advertise {}", iface),
+			));
+		};
+
+		// The compositor rejects these with a protocol error, which would close the whole connection.
+		if version == 0 || version > *advertised_version {
+			return Err(io::Error::new(
+				io::ErrorKind::Unsupported,
+				format!(
+					"the compositor only supports {} up to version {}, not {}",
+					iface, advertised_version, version
+				),
+			));
+		}
+
+		let id = self.next_object_id.next();
+		BindRequest {
+			name: *name,
+			interface: WaylandEncodedString(iface.to_string()),
+			version,
+			new_id: id,
+		}
+		.write_as_packet(self.registry_id, &self.conn.stream)?;
+
+		self.fd_counts.insert(id, E::fd_count);
+
+		Ok(id)
+	}
+
+	pub fn bind_next_id<T: WaylandEvents>(&mut self) -> u32 {
+		let id = self.next_object_id.next();
+		self.fd_counts.insert(id, T::fd_count);
+		id
+	}
+
+	pub fn send_message<T: WaylandPayload>(&self, object_id: u32, msg: &T) -> io::Result<()> {
+		msg.write_as_packet(object_id, &self.conn.stream)
 	}
 
 	pub fn poll(&mut self, timeout: Option<Duration>) -> io::Result<Option<(u32, ContextEvent)>> {
@@ -194,11 +246,19 @@ impl WaylandContext {
 			}
 			.write_as_packet(self.globals.xdg_wm_base.unwrap(), &self.conn.stream)?;
 		} else {
+			// Take the event's fds now, while they're at the front of the queue: they arrived with this packet.
+			let fd_count = self
+				.fd_counts
+				.get(&packet.object_id)
+				.map_or(0, |fd_count| fd_count(packet.opcode));
+			let fds = self.fds.drain(..fd_count.min(self.fds.len())).collect();
+
 			self.events.push_back((
 				packet.object_id,
 				ContextEvent::Unknown {
 					opcode: packet.opcode,
 					payload: packet.payload,
+					fds,
 				},
 			));
 		}
@@ -216,6 +276,8 @@ pub struct BoundGlobals {
 	pub qos_window_style_v1: Option<u32>,
 	pub output: Option<u32>,
 	pub output_size: Option<(i32, i32)>,
+	/// Everything the compositor advertised, bound or not: the registry name, interface and version of each.
+	pub available_globals: Vec<(u32, String, u32)>,
 }
 
 pub struct ObjectId(u32);
@@ -249,6 +311,7 @@ fn bind_globals(
 	conn: &mut WaylandConnection,
 	registry_id: u32,
 	next_object_id: &mut ObjectId,
+	fd_counts: &mut HashMap<u32, fn(u16) -> usize>,
 ) -> io::Result<BoundGlobals> {
 	let callback_id = next_object_id.next();
 	SyncRequest { callback_id }.write_as_packet(WL_DISPLAY_OBJECT_ID, &conn.stream)?;
@@ -284,6 +347,17 @@ fn bind_globals(
 			"wl_output" => bound.output = Some(id),
 			_ => {}
 		}
+
+		// The same as bind_global does, for the globals that have an events type. The rest send no fds.
+		let fd_count: Option<fn(u16) -> usize> = match iface.as_str() {
+			"wl_shm" => Some(ShmEvent::fd_count),
+			"xdg_wm_base" => Some(XdgWmBaseEvent::fd_count),
+			"wl_seat" => Some(SeatEvent::fd_count),
+			_ => None,
+		};
+		if let Some(fd_count) = fd_count {
+			fd_counts.insert(id, fd_count);
+		}
 	}
 
 	// The output describes itself in events straight after the bind. Wait for them, so its size is known up front.
@@ -306,6 +380,7 @@ fn bind_globals(
 		}
 	}
 
+	bound.available_globals = globals;
 	Ok(bound)
 }
 
@@ -313,5 +388,11 @@ fn bind_globals(
 pub enum ContextEvent {
 	Keyboard(KeyboardEvent, Option<crate::xkb::KeySym>),
 	Pointer(PointerEvent),
-	Unknown { opcode: u16, payload: Vec<u8> },
+	/// An event for an object qui doesn't handle itself. `fds` holds the fds that came with it, as many as its events
+	/// type says the opcode carries. Parse it with that type's `parse`.
+	Unknown {
+		opcode: u16,
+		payload: Vec<u8>,
+		fds: VecDeque<OwnedFd>,
+	},
 }
