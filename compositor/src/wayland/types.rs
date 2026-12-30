@@ -419,6 +419,8 @@ impl Client {
 		let (code, state) = match key_event {
 			KeyEvent::KeyPress(code) => (code, 1),
 			KeyEvent::KeyRelease(code) => (code, 0),
+			// Clients repeat keys themselves, from repeat_info, so the kernel's repeats would double them up.
+			KeyEvent::KeyRepeat(_) => return Ok(()),
 		};
 
 		let raw_key_code: u16 = code.into();

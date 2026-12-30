@@ -54,6 +54,7 @@ impl Keyboard {
 		match event {
 			KeyEvent::KeyPress(code) => self.update_modifiers(code, KeyState::Pressed),
 			KeyEvent::KeyRelease(code) => self.update_modifiers(code, KeyState::Released),
+			KeyEvent::KeyRepeat(code) => self.update_modifiers(code, KeyState::AutoRepeat),
 		}
 	}
 
@@ -100,12 +101,15 @@ impl Keyboard {
 pub enum KeyEvent {
 	KeyPress(KeyCode),
 	KeyRelease(KeyCode),
+	/// The kernel's auto-repeat for a key that's being held down.
+	KeyRepeat(KeyCode),
 }
 
 impl KeyEvent {
 	pub fn new(code: KeyCode, state: KeyState) -> Self {
 		match state {
-			KeyState::Pressed | KeyState::AutoRepeat => KeyEvent::KeyPress(code),
+			KeyState::Pressed => KeyEvent::KeyPress(code),
+			KeyState::AutoRepeat => KeyEvent::KeyRepeat(code),
 			KeyState::Released => KeyEvent::KeyRelease(code),
 		}
 	}
