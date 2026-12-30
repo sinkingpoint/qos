@@ -1,14 +1,7 @@
-use std::{
-	os::{fd::AsRawFd, unix::net::UnixStream},
-	sync::Arc,
-};
-
-use bytestruct::{LengthPrefixedVec, WriteToWithEndian};
+use bytestruct::LengthPrefixedVec;
 use bytestruct_derive::ByteStruct;
-use nix::sys::socket::{ControlMessage, MsgFlags, sendmsg};
-use std::io::IoSlice;
 
-use crate::types::{WaylandPacket, WithFd};
+use crate::types::WithFd;
 use crate::wayland_payload;
 
 #[derive(Debug, ByteStruct)]
@@ -23,21 +16,6 @@ pub struct KeyMapEvent {
 }
 
 wayland_payload!(KeyMapEvent, opcode = 0);
-
-impl WithFd<KeyMapEvent> {
-	pub fn write_as_packet(&self, object_id: u32, connection: &Arc<UnixStream>) -> std::io::Result<()> {
-		let mut payload = Vec::new();
-		self.cmd
-			.write_to_with_endian(&mut payload, bytestruct::Endian::Little)?;
-		let packet = WaylandPacket::new(object_id, KeyMapEvent::OPCODE, payload);
-		let mut buf = Vec::new();
-		packet.write_to_with_endian(&mut buf, bytestruct::Endian::Little)?;
-		let iov = [IoSlice::new(&buf)];
-		let cmsg = [ControlMessage::ScmRights(&[self.fd.as_raw_fd()])];
-		sendmsg::<()>(connection.as_raw_fd(), &iov, &cmsg, MsgFlags::empty(), None)?;
-		Ok(())
-	}
-}
 
 #[derive(Debug, ByteStruct)]
 pub struct KeyEnterEvent {

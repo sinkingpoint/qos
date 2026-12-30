@@ -1,12 +1,17 @@
 use std::{
 	collections::VecDeque,
-	io::Write,
+	io::{IoSlice, Write},
 	ops::Deref,
-	os::{fd::OwnedFd, unix::net::UnixStream},
+	os::{
+		fd::{AsRawFd, OwnedFd},
+		unix::net::UnixStream,
+	},
+	sync::Arc,
 };
 
 use bytestruct::{Endian, ReadFromWithEndian, WriteToWithEndian};
 use bytestruct_derive::ByteStruct;
+use nix::sys::socket::{ControlMessage, MsgFlags, sendmsg};
 
 #[derive(Debug)]
 pub struct WaylandEncodedString(pub String);
@@ -72,6 +77,21 @@ pub trait WaylandPayload {
 pub struct WithFd<T> {
 	pub cmd: T,
 	pub fd: OwnedFd,
+}
+
+impl<T: WriteToWithEndian + WaylandPayload> WithFd<T> {
+	pub fn write_as_packet(&self, object_id: u32, connection: &Arc<UnixStream>) -> std::io::Result<()> {
+		let mut payload = Vec::new();
+		self.cmd
+			.write_to_with_endian(&mut payload, bytestruct::Endian::Little)?;
+		let packet = WaylandPacket::new(object_id, T::OPCODE, payload);
+		let mut buf = Vec::new();
+		packet.write_to_with_endian(&mut buf, bytestruct::Endian::Little)?;
+		let iov = [IoSlice::new(&buf)];
+		let cmsg = [ControlMessage::ScmRights(&[self.fd.as_raw_fd()])];
+		sendmsg::<()>(connection.as_raw_fd(), &iov, &cmsg, MsgFlags::empty(), None)?;
+		Ok(())
+	}
 }
 
 /// Parses a value from a Wayland event payload, with access to any received
