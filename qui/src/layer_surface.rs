@@ -13,8 +13,8 @@ use wayland::{
 	surface::{AttachRequest, CommitRequest, DamageRequest, FrameCallbackEvent, FrameRequest},
 	types::{WaylandEncodedString, WaylandPayload},
 	zwlr_layer_shell_v1::{
-		AckConfigureRequest, Anchor, ConfigureEvent, GetLayerSurfaceRequest, Layer, SetAnchorRequest,
-		SetExclusiveZoneRequest, SetSizeRequest,
+		AckConfigureRequest, Anchor, ConfigureEvent, GetLayerSurfaceRequest, KeyboardInteractivity, Layer,
+		SetAnchorRequest, SetExclusiveZoneRequest, SetKeyboardInteractivityRequest, SetMarginRequest, SetSizeRequest,
 	},
 };
 
@@ -24,6 +24,25 @@ use crate::{
 	canvas::Canvas,
 	context::{ContextEvent, WaylandContext},
 };
+
+/// The less common settings for a layer surface, for `LayerSurface::new_with_options`.
+#[derive(Debug, Clone, Copy)]
+pub struct LayerSurfaceOptions {
+	/// The gap between the surface and each edge it's anchored to: (top, right, bottom, left). Edges it isn't
+	/// anchored to ignore theirs.
+	pub margin: (i32, i32, i32, i32),
+	/// Whether the surface gets keyboard input, and how.
+	pub keyboard_interactivity: KeyboardInteractivity,
+}
+
+impl Default for LayerSurfaceOptions {
+	fn default() -> Self {
+		Self {
+			margin: (0, 0, 0, 0),
+			keyboard_interactivity: KeyboardInteractivity::None,
+		}
+	}
+}
 
 pub struct LayerSurface {
 	context: Rc<RefCell<WaylandContext>>,
@@ -45,10 +64,21 @@ impl LayerSurface {
 
 	pub fn new_with_context(
 		ctx: Rc<RefCell<WaylandContext>>,
+		width: i32,
+		height: i32,
+		layer: Layer,
+		anchor: Anchor,
+	) -> io::Result<Self> {
+		Self::new_with_options(ctx, width, height, layer, anchor, LayerSurfaceOptions::default())
+	}
+
+	pub fn new_with_options(
+		ctx: Rc<RefCell<WaylandContext>>,
 		mut width: i32,
 		mut height: i32,
 		layer: Layer,
 		anchor: Anchor,
+		options: LayerSurfaceOptions,
 	) -> io::Result<Self> {
 		let mut context = ctx.borrow_mut();
 		let surface_id = context.next_object_id.next();
@@ -68,6 +98,20 @@ impl LayerSurface {
 		SetSizeRequest { width, height }.write_as_packet(layer_surface_id, &context.conn.stream)?;
 
 		SetAnchorRequest { anchor }.write_as_packet(layer_surface_id, &context.conn.stream)?;
+
+		let (top, right, bottom, left) = options.margin;
+		SetMarginRequest {
+			top,
+			right,
+			bottom,
+			left,
+		}
+		.write_as_packet(layer_surface_id, &context.conn.stream)?;
+
+		SetKeyboardInteractivityRequest {
+			interactivity: options.keyboard_interactivity,
+		}
+		.write_as_packet(layer_surface_id, &context.conn.stream)?;
 
 		if matches!(layer, Layer::Top) {
 			// For top layer, set exclusive zone to the full height to ensure the layer is always fully visible and doesn't get covered by other windows.

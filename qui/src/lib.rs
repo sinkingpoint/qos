@@ -17,7 +17,7 @@ pub use context::WaylandContext;
 pub use geometry::Rect;
 pub use layer_surface::*;
 pub use scene::{Scene, SceneEvent, WidgetHandle};
-pub use wayland::zwlr_layer_shell_v1::{Anchor, Layer};
+pub use wayland::zwlr_layer_shell_v1::{Anchor, KeyboardInteractivity, Layer};
 pub use widgets::*;
 pub use window::*;
 pub use xkb::KeySym;
