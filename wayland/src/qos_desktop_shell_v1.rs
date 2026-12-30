@@ -1,4 +1,3 @@
-use bytestruct::LengthPrefixedString;
 use bytestruct_derive::ByteStruct;
 
 use crate::{
@@ -9,6 +8,10 @@ use crate::{
 /// qos_desktop_shell_v1's error codes, for wl_display.error.
 /// Another client, or this one, has already bound the shell. Only one desktop can run at a time.
 pub const ERROR_ALREADY_BOUND: u32 = 0;
+
+/// Bits in `WindowMetaDataEvent::flags`.
+/// The window has keyboard focus.
+pub const WINDOW_FLAG_ACTIVE: u32 = 0x1;
 
 #[derive(Debug, ByteStruct)]
 pub struct DestroyRequest;

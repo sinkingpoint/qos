@@ -25,7 +25,7 @@ pub use output::DisplayGeometry;
 pub use types::WaylandPacket;
 use wayland::{
 	display::{ErrorEvent, WL_DISPLAY_OBJECT_ID},
-	qos_desktop_shell_v1::ERROR_ALREADY_BOUND,
+	qos_desktop_shell_v1::{ERROR_ALREADY_BOUND, WINDOW_FLAG_ACTIVE, WindowMetaDataDoneEvent, WindowMetaDataEvent},
 	types::{WaylandEncodedString, WaylandPayload},
 };
 
@@ -347,8 +347,50 @@ impl WaylandCompositor {
 					);
 				}
 			}
-			// TODO: collect every client's windows and send them to the shell.
-			Ok(Some(CompositorClientEvent::GetWindowMetaData(_shell_id))) => {}
+			Ok(Some(CompositorClientEvent::GetWindowMetaData(shell_id))) => {
+				let connection = client.connection.clone();
+
+				for entry in self.scene.iter() {
+					let Some(window_id) = entry.window_id else { continue };
+					let Some(owner) = self.clients.get(&entry.client_id) else {
+						continue;
+					};
+					let Some(top_level) = owner.top_level_for_surface(entry.surface_id) else {
+						continue;
+					};
+
+					let (width, height) = owner.surface_size(entry.surface_id).unwrap_or((0, 0));
+					let corner_radius = owner
+						.window_style_for_surface(entry.surface_id)
+						.unwrap_or_default()
+						.corner_radius;
+					// active_window holds the top-level's object id, not its surface's.
+					let active = self.active_window.is_some_and(|(client_id, top_level_id)| {
+						client_id == entry.client_id
+							&& owner.derive_surface_id_from_top_level_id(top_level_id) == Some(entry.surface_id)
+					});
+
+					let event = WindowMetaDataEvent {
+						window_id,
+						title: WaylandEncodedString(top_level.title.clone().unwrap_or_default()),
+						// TODO: the compositor doesn't keep xdg_toplevel.set_app_id yet.
+						app_id: WaylandEncodedString(String::new()),
+						x: entry.x,
+						y: entry.y,
+						width,
+						height,
+						corner_radius,
+						flags: if active { WINDOW_FLAG_ACTIVE } else { 0 },
+					};
+					if let Err(e) = event.write_as_packet(shell_id, &connection) {
+						eprintln!("Wayland: failed to send window metadata to the shell: {}", e);
+					}
+				}
+
+				if let Err(e) = WindowMetaDataDoneEvent.write_as_packet(shell_id, &connection) {
+					eprintln!("Wayland: failed to send window metadata to the shell: {}", e);
+				}
+			}
 			Ok(Some(CompositorClientEvent::GetWindowContents(_shell_id))) => {}
 			Ok(None) => {}
 			Err(types::WaylandError::IOError(e)) => eprintln!("Wayland IO error: {}", e),

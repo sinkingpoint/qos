@@ -652,7 +652,7 @@ impl Client {
 	}
 
 	// Returns the surface ID associated with the given top level ID, if it exists.
-	fn derive_surface_id_from_top_level_id(&self, top_level_id: u32) -> Option<u32> {
+	pub fn derive_surface_id_from_top_level_id(&self, top_level_id: u32) -> Option<u32> {
 		if let Some(SubsystemType::XdgTopLevel(top_level)) = self.objects.get(&top_level_id)
 			&& let Some(SubsystemType::XdgSurface(xdg_surface)) = self.objects.get(&top_level.xdg_surface)
 			&& let Some(SubsystemType::Surface(_)) = self.objects.get(&xdg_surface.surface_id)
@@ -680,18 +680,21 @@ impl Client {
 		}
 	}
 
-	fn window_style_for_surface(&self, surface_id: u32) -> Option<WindowStyle> {
+	pub fn top_level_for_surface(&self, surface_id: u32) -> Option<&XdgTopLevel> {
 		// The toplevel points at its xdg_surface, not the wl_surface, so go through the surface's role.
 		let SubsystemType::Surface(surface) = self.objects.get(&surface_id)? else {
 			return None;
 		};
 		let xdg_surface_id = surface.role_id?;
 
-		let window_shape_id = self.objects.values().find_map(|s| match s {
-			SubsystemType::XdgTopLevel(tl) if tl.xdg_surface == xdg_surface_id => tl.window_shape_id,
+		self.objects.values().find_map(|s| match s {
+			SubsystemType::XdgTopLevel(tl) if tl.xdg_surface == xdg_surface_id => Some(tl),
 			_ => None,
-		})?;
+		})
+	}
 
+	pub fn window_style_for_surface(&self, surface_id: u32) -> Option<WindowStyle> {
+		let window_shape_id = self.top_level_for_surface(surface_id)?.window_shape_id?;
 		if let SubsystemType::QosWindowStyleV1WindowShape(shape) = self.objects.get(&window_shape_id)? {
 			return Some(WindowStyle {
 				corner_radius: shape.corner_radius,
