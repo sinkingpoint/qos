@@ -260,6 +260,17 @@ impl LayerSurface {
 		Ok(())
 	}
 
+	pub fn hide(&mut self) -> io::Result<()> {
+		let context = self.context.borrow();
+		AttachRequest {
+			buffer_id: 0,
+			x: 0,
+			y: 0,
+		}
+		.write_as_packet(self.surface_id, &context.conn.stream)?;
+		CommitRequest.write_as_packet(self.surface_id, &context.conn.stream)
+	}
+
 	pub fn canvas(&mut self) -> Option<Canvas<'_>> {
 		self.buffers.canvas()
 	}

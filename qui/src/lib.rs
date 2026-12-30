@@ -13,7 +13,7 @@ mod xkb;
 
 pub use app::{App, Pollable};
 pub use canvas::{Canvas, Color};
-pub use context::WaylandContext;
+pub use context::{ContextEvent, WaylandContext};
 pub use geometry::Rect;
 pub use layer_surface::*;
 pub use scene::{Scene, SceneEvent, WidgetHandle};
