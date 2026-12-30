@@ -44,6 +44,9 @@ use crate::{
 struct SceneEntry {
 	client_id: u32,
 	surface_id: u32,
+	/// The window's id for the desktop shell, unique across clients. Only top-levels have one: layer surfaces aren't
+	/// windows. A window that's unmapped and mapped again gets a new entry, so a new id.
+	window_id: Option<u32>,
 	x: i32,
 	y: i32,
 	layer: LayerRequest,
@@ -60,6 +63,7 @@ pub struct WaylandCompositor {
 	pub bound_shell_client_id: Option<u32>,
 	scene: Vec<SceneEntry>,
 	global_damage: Vec<Rectangle>,
+	window_ids: WindowIds,
 }
 
 impl WaylandCompositor {
@@ -77,6 +81,7 @@ impl WaylandCompositor {
 			scene: Vec::new(),
 			global_damage: Vec::new(),
 			bound_shell_client_id: None,
+			window_ids: WindowIds(0),
 		}
 	}
 
@@ -299,13 +304,15 @@ impl WaylandCompositor {
 			.entry(event.client_id)
 			.or_insert_with(|| Client::new(event.client.clone(), self.display_geometry.clone(), self.layout.clone()));
 		match client.handle_event(event.packet, event.fds) {
-			Ok(Some(CompositorClientEvent::NewWindow(toplevel_id, surface_id, x, y, layer))) => {
+			Ok(Some(CompositorClientEvent::NewWindow(surface_id, x, y, layer))) => {
 				let z_index = self.scene.iter().filter(|entry| entry.layer <= layer).count();
 				self.scene.insert(
 					z_index,
 					SceneEntry {
 						client_id: event.client_id,
 						surface_id,
+						// Top-levels come with no layer. Layer surfaces always have one, and aren't windows.
+						window_id: (layer == LayerRequest::Unset).then(|| self.window_ids.next()),
 						x,
 						y,
 						layer,
@@ -385,9 +392,19 @@ pub enum LayerRequest {
 }
 
 pub enum CompositorClientEvent {
-	NewWindow(Option<u32>, u32, i32, i32, LayerRequest), // toplevel_id, surface_id, x, y, layer
-	CloseWindow(u32),                                    // surface_id
-	NewShellRegister(u32),                               // the shell's object id
-	GetWindowMetaData(u32),                              // the shell's object id, to send the replies to
-	GetWindowContents(u32),                              // the shell's object id, to send the replies to
+	NewWindow(u32, i32, i32, LayerRequest), // surface_id, x, y, layer
+	CloseWindow(u32),                       // surface_id
+	NewShellRegister(u32),                  // the shell's object id
+	GetWindowMetaData(u32),                 // the shell's object id, to send the replies to
+	GetWindowContents(u32),                 // the shell's object id, to send the replies to
+}
+
+/// Hands out window ids for the desktop shell.
+struct WindowIds(u32);
+impl WindowIds {
+	pub fn next(&mut self) -> u32 {
+		let id = self.0;
+		self.0 += 1;
+		id
+	}
 }

@@ -797,7 +797,6 @@ impl Client {
 				if !was_mapped && layer_surface.mapped {
 					let (x, y) = layer_surface.compute_position(&self.display_geometry);
 					return Ok(Some(CompositorClientEvent::NewWindow(
-						None,
 						object_id,
 						x,
 						y,
@@ -866,7 +865,6 @@ impl Client {
 
 					if let Some(SubsystemType::XdgTopLevel(top_level)) = self.objects.get(&top_level_id) {
 						return Ok(Some(CompositorClientEvent::NewWindow(
-							Some(top_level_id),
 							object_id,
 							top_level.x,
 							top_level.y,
