@@ -383,6 +383,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "qui",
+ "wayland",
 ]
 
 [[package]]

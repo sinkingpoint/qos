@@ -6,3 +6,4 @@ edition = "2024"
 [dependencies]
 qui = { path = "../qui" }
 chrono = { workspace = true }
+wayland = { path = "../wayland" }
