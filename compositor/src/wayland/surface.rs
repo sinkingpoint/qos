@@ -116,8 +116,6 @@ impl Command<Surface> for CommitRequest {
 			surface.committed = false;
 			surface.last_blit_rect = None;
 			surface.cached_pixels.clear();
-			surface.cached_width = 0;
-			surface.cached_height = 0;
 		}
 
 		surface.blitted = false;
