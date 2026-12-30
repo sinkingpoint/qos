@@ -6,9 +6,10 @@ use crate::wayland::types::{ClientEffect, Command, SubSystem, WaylandResult};
 
 pub struct XdgTopLevel {
 	pub xdg_surface: u32,
+	pub global_id: Option<u32>,
 	pub x: i32,
 	pub y: i32,
-	title: Option<String>,
+	pub title: Option<String>,
 	pub window_shape_id: Option<u32>,
 }
 
@@ -20,6 +21,7 @@ impl XdgTopLevel {
 			y: 0,
 			title: None,
 			window_shape_id: None,
+			global_id: None,
 		}
 	}
 }

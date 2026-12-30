@@ -291,7 +291,7 @@ impl WaylandCompositor {
 			.entry(event.client_id)
 			.or_insert_with(|| Client::new(event.client.clone(), self.display_geometry.clone(), self.layout.clone()));
 		match client.handle_event(event.packet, event.fds) {
-			Ok(Some(CompositorClientEvent::NewWindow(surface_id, x, y, layer))) => {
+			Ok(Some(CompositorClientEvent::NewWindow(_toplevel_id, surface_id, x, y, layer))) => {
 				let z_index = self.scene.iter().filter(|entry| entry.layer <= layer).count();
 				self.scene.insert(
 					z_index,
@@ -357,6 +357,6 @@ pub enum LayerRequest {
 }
 
 pub enum CompositorClientEvent {
-	NewWindow(u32, i32, i32, LayerRequest), // surface_id, x, y, layer
-	CloseWindow(u32),                       // surface_id
+	NewWindow(Option<u32>, u32, i32, i32, LayerRequest), // toplevel_id, surface_id, x, y, layer
+	CloseWindow(u32),                                    // surface_id
 }
