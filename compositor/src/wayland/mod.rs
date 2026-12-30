@@ -19,14 +19,18 @@ mod xdg_toplevel;
 mod xdg_wm_base;
 mod zwlr_layer_shell_v1;
 
-use std::{cell::RefCell, collections::HashMap, mem::take, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, fs::File, io::BufWriter, mem::take, rc::Rc};
 
+use bytestruct::{Endian, WriteToWithEndian};
 pub use output::DisplayGeometry;
 pub use types::WaylandPacket;
 use wayland::{
 	display::{ErrorEvent, WL_DISPLAY_OBJECT_ID},
-	qos_desktop_shell_v1::{ERROR_ALREADY_BOUND, WINDOW_FLAG_ACTIVE, WindowMetaDataDoneEvent, WindowMetaDataEvent},
-	types::{WaylandEncodedString, WaylandPayload},
+	qos_desktop_shell_v1::{
+		ERROR_ALREADY_BOUND, WINDOW_FLAG_ACTIVE, WindowContentDoneEvent, WindowContentsEvent, WindowMetaDataDoneEvent,
+		WindowMetaDataEvent,
+	},
+	types::{WaylandEncodedString, WaylandPayload, WithFd},
 };
 
 use crate::{
@@ -391,7 +395,83 @@ impl WaylandCompositor {
 					eprintln!("Wayland: failed to send window metadata to the shell: {}", e);
 				}
 			}
-			Ok(Some(CompositorClientEvent::GetWindowContents(_shell_id))) => {}
+			Ok(Some(CompositorClientEvent::GetWindowContents(shell_id))) => {
+				// As for the metadata: finish with `client` before looking through every client.
+				let connection = client.connection.clone();
+
+				'outer: for entry in self.scene.iter() {
+					let Some(window_id) = entry.window_id else { continue };
+					let Some(owner) = self.clients.get(&entry.client_id) else {
+						continue;
+					};
+					let Some(SubsystemType::Surface(surface)) = owner.objects.get(&entry.surface_id) else {
+						continue;
+					};
+
+					// Windows that haven't drawn anything yet have no contents to send. The shell still has their
+					// metadata, and can draw a placeholder.
+					if surface.cached_width <= 0 || surface.cached_height <= 0 || surface.cached_pixels.is_empty() {
+						continue;
+					}
+
+					// The cache is a straight copy of the client's last buffer, so it's in that buffer's format, with
+					// its rows packed tightly.
+					let format = surface
+						.attached_buffer
+						.and_then(|(buffer_id, _, _)| match owner.objects.get(&buffer_id) {
+							Some(SubsystemType::Buffer(buffer)) => Some(buffer.format),
+							_ => None,
+						})
+						.unwrap_or(SHM_FORMAT_ARGB8888);
+
+					let contents = WindowContentsEvent {
+						window_id,
+						width: surface.cached_width,
+						height: surface.cached_height,
+						stride: surface.cached_width * 4,
+						format,
+					};
+
+					let mut memfd = match nix::sys::memfd::memfd_create(
+						c"compositor-wayland",
+						nix::sys::memfd::MemFdCreateFlag::empty(),
+					) {
+						Ok(memfd) => BufWriter::new(File::from(memfd)),
+						Err(e) => {
+							eprintln!("Wayland: failed to allocate memfd to send window data: {}", e);
+							continue;
+						}
+					};
+
+					for pixel in surface.cached_pixels.iter() {
+						if let Err(e) = pixel.write_to_with_endian(&mut memfd, Endian::Little) {
+							eprintln!("Wayland: failed to write to memfd to send window data: {}", e);
+							continue 'outer;
+						}
+					}
+
+					let memfd = match memfd.into_inner() {
+						Ok(memfd) => memfd,
+						Err(e) => {
+							eprintln!("Wayland: failed to write to memfd to send window data: {}", e);
+							continue;
+						}
+					};
+
+					let contents = WithFd {
+						cmd: contents,
+						fd: memfd.into(),
+					};
+
+					if let Err(e) = contents.write_as_packet(shell_id, &connection) {
+						eprintln!("Wayland: failed to send window contents to the shell: {}", e);
+					}
+				}
+
+				if let Err(e) = WindowContentDoneEvent.write_as_packet(shell_id, &connection) {
+					eprintln!("Wayland: failed to send window contents to the shell: {}", e);
+				}
+			}
 			Ok(None) => {}
 			Err(types::WaylandError::IOError(e)) => eprintln!("Wayland IO error: {}", e),
 			Err(types::WaylandError::NixError(e)) => eprintln!("Wayland Nix error: {}", e),
@@ -440,6 +520,9 @@ pub enum CompositorClientEvent {
 	GetWindowMetaData(u32),                 // the shell's object id, to send the replies to
 	GetWindowContents(u32),                 // the shell's object id, to send the replies to
 }
+
+/// wl_shm's format code for 32-bit pixels with alpha, the format most clients use.
+const SHM_FORMAT_ARGB8888: u32 = 0;
 
 /// Hands out window ids for the desktop shell.
 struct WindowIds(u32);
