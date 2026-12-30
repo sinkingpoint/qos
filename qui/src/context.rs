@@ -13,6 +13,7 @@ use wayland::{
 	connection::WaylandConnection,
 	display::{GetRegistryRequest, SyncRequest, WL_DISPLAY_OBJECT_ID},
 	keyboard::{KeyboardEvent, RepeatInfo},
+	output::ModeEvent,
 	pointer::PointerEvent,
 	registry::{BindRequest, GlobalEvent},
 	seat::{GetKeyboardRequest, GetPointerRequest},
@@ -36,7 +37,15 @@ pub struct WaylandContext {
 	last_mouse_surface: Option<u32>,
 }
 
+/// wl_output.mode's flag for the output's current mode, as opposed to one it merely supports.
+const OUTPUT_MODE_CURRENT: u32 = 0x1;
+
 impl WaylandContext {
+	/// The size of the output in pixels, if the compositor advertised one. With several outputs, this is the first.
+	pub fn output_size(&self) -> Option<(i32, i32)> {
+		self.globals.output_size
+	}
+
 	pub fn connect() -> io::Result<Rc<RefCell<Self>>> {
 		let uid = 0;
 		let runtime_dir = env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| format!("/run/user/{}", uid));
@@ -205,6 +214,8 @@ pub struct BoundGlobals {
 	pub seat: Option<u32>,
 	pub zwlr_layer_shell_v1: Option<u32>,
 	pub qos_window_style_v1: Option<u32>,
+	pub output: Option<u32>,
+	pub output_size: Option<(i32, i32)>,
 }
 
 pub struct ObjectId(u32);
@@ -250,6 +261,8 @@ fn bind_globals(
 			"wl_compositor" | "wl_shm" | "xdg_wm_base" | "wl_seat" | "zwlr_layer_shell_v1" | "qos_window_style_v1" => {
 				*version
 			}
+			// Only the first output: everything else assumes there's one. TODO: support multiple outputs.
+			"wl_output" if bound.output.is_none() => *version,
 			_ => continue,
 		};
 		let id = next_object_id.next();
@@ -268,7 +281,28 @@ fn bind_globals(
 			"wl_seat" => bound.seat = Some(id),
 			"zwlr_layer_shell_v1" => bound.zwlr_layer_shell_v1 = Some(id),
 			"qos_window_style_v1" => bound.qos_window_style_v1 = Some(id),
+			"wl_output" => bound.output = Some(id),
 			_ => {}
+		}
+	}
+
+	// The output describes itself in events straight after the bind. Wait for them, so its size is known up front.
+	if let Some(output_id) = bound.output {
+		let callback_id = next_object_id.next();
+		SyncRequest { callback_id }.write_as_packet(WL_DISPLAY_OBJECT_ID, &conn.stream)?;
+		loop {
+			let packet = conn.recv_packet()?;
+			if packet.object_id == callback_id {
+				break;
+			}
+
+			if packet.object_id == output_id && packet.opcode == ModeEvent::OPCODE {
+				let mode = ModeEvent::read_from_with_endian(&mut Cursor::new(&packet.payload), Endian::Little)?;
+				// Outputs can list modes they support but aren't using. Prefer the current one.
+				if mode.flags & OUTPUT_MODE_CURRENT != 0 || bound.output_size.is_none() {
+					bound.output_size = Some((mode.width, mode.height));
+				}
+			}
 		}
 	}
 
