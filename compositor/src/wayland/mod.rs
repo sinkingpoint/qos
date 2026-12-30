@@ -7,6 +7,7 @@ mod keyboard;
 mod layout;
 mod output;
 mod pointer;
+mod qos_desktop_shell_v1;
 mod qos_window_style_v1;
 mod registry;
 mod seat;
@@ -24,6 +25,7 @@ pub use output::DisplayGeometry;
 pub use types::WaylandPacket;
 use wayland::{
 	display::{ErrorEvent, WL_DISPLAY_OBJECT_ID},
+	qos_desktop_shell_v1::ERROR_ALREADY_BOUND,
 	types::{WaylandEncodedString, WaylandPayload},
 };
 
@@ -55,6 +57,7 @@ pub struct WaylandCompositor {
 	pub active_window: Option<(u32, u32)>,
 	pub keyboard: crate::keyboard::Keyboard,
 	pub serial: u32,
+	pub bound_shell_client_id: Option<u32>,
 	scene: Vec<SceneEntry>,
 	global_damage: Vec<Rectangle>,
 }
@@ -73,6 +76,7 @@ impl WaylandCompositor {
 			serial: 1,
 			scene: Vec::new(),
 			global_damage: Vec::new(),
+			bound_shell_client_id: None,
 		}
 	}
 
@@ -84,6 +88,10 @@ impl WaylandCompositor {
 					self.global_damage.push(Rectangle::new(entry.x, entry.y, w, h));
 				}
 			}
+		}
+
+		if self.bound_shell_client_id == Some(client_id) {
+			self.bound_shell_client_id = None;
 		}
 
 		self.clients.remove(&client_id);
@@ -291,7 +299,7 @@ impl WaylandCompositor {
 			.entry(event.client_id)
 			.or_insert_with(|| Client::new(event.client.clone(), self.display_geometry.clone(), self.layout.clone()));
 		match client.handle_event(event.packet, event.fds) {
-			Ok(Some(CompositorClientEvent::NewWindow(_toplevel_id, surface_id, x, y, layer))) => {
+			Ok(Some(CompositorClientEvent::NewWindow(toplevel_id, surface_id, x, y, layer))) => {
 				let z_index = self.scene.iter().filter(|entry| entry.layer <= layer).count();
 				self.scene.insert(
 					z_index,
@@ -318,6 +326,23 @@ impl WaylandCompositor {
 				self.scene
 					.retain(|entry| !(entry.client_id == event.client_id && entry.surface_id == surface_id));
 			}
+			Ok(Some(CompositorClientEvent::NewShellRegister(shell_id))) => {
+				if self.bound_shell_client_id.is_none() {
+					self.bound_shell_client_id = Some(event.client_id);
+				} else {
+					// Fuck em.
+					disconnect_with_error(
+						event.client_id,
+						client,
+						shell_id,
+						ERROR_ALREADY_BOUND,
+						"the desktop shell is already bound".to_string(),
+					);
+				}
+			}
+			// TODO: collect every client's windows and send them to the shell.
+			Ok(Some(CompositorClientEvent::GetWindowMetaData(_shell_id))) => {}
+			Ok(Some(CompositorClientEvent::GetWindowContents(_shell_id))) => {}
 			Ok(None) => {}
 			Err(types::WaylandError::IOError(e)) => eprintln!("Wayland IO error: {}", e),
 			Err(types::WaylandError::NixError(e)) => eprintln!("Wayland Nix error: {}", e),
@@ -326,23 +351,26 @@ impl WaylandCompositor {
 				object_id,
 				code,
 				message,
-			}) => {
-				eprintln!("Wayland: client {} broke the protocol: {}", event.client_id, message);
-
-				// Tell the client why, then hang up on it. Shutting the socket down makes the event loop see the
-				// disconnect, which cleans the client up the same way as if it had left on its own.
-				let error = ErrorEvent {
-					object_id,
-					code,
-					message: WaylandEncodedString(message),
-				};
-				if let Err(e) = error.write_as_packet(WL_DISPLAY_OBJECT_ID, &client.connection) {
-					eprintln!("Wayland: failed to send error to client {}: {}", event.client_id, e);
-				}
-				client.connection.shutdown(std::net::Shutdown::Both).ok();
-			}
+			}) => disconnect_with_error(event.client_id, client, object_id, code, message),
 		}
 	}
+}
+
+/// Sends a client a protocol error (a wl_display.error) and hangs up on it, for when it breaks the protocol.
+fn disconnect_with_error(client_id: u32, client: &Client, object_id: u32, code: u32, message: String) {
+	eprintln!("Wayland: client {} broke the protocol: {}", client_id, message);
+
+	// Tell the client why, then hang up on it. Shutting the socket down makes the event loop see the disconnect,
+	// which cleans the client up the same way as if it had left on its own.
+	let error = ErrorEvent {
+		object_id,
+		code,
+		message: WaylandEncodedString(message),
+	};
+	if let Err(e) = error.write_as_packet(WL_DISPLAY_OBJECT_ID, &client.connection) {
+		eprintln!("Wayland: failed to send error to client {}: {}", client_id, e);
+	}
+	client.connection.shutdown(std::net::Shutdown::Both).ok();
 }
 
 // A request from a client as to what layer to put a surface on, or to update its layer/surface properties.
@@ -359,4 +387,7 @@ pub enum LayerRequest {
 pub enum CompositorClientEvent {
 	NewWindow(Option<u32>, u32, i32, i32, LayerRequest), // toplevel_id, surface_id, x, y, layer
 	CloseWindow(u32),                                    // surface_id
+	NewShellRegister(u32),                               // the shell's object id
+	GetWindowMetaData(u32),                              // the shell's object id, to send the replies to
+	GetWindowContents(u32),                              // the shell's object id, to send the replies to
 }

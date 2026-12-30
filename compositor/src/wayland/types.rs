@@ -23,6 +23,7 @@ use crate::{
 		layout::{Layout, Rectangle, WindowStyle},
 		output::{DisplayGeometry, Output},
 		pointer::{ButtonEvent, Pointer},
+		qos_desktop_shell_v1::{QosDesktopShellV1, QosDesktopShellV1Shortcut},
 		qos_window_style_v1::{QosWindowStyleV1Shell, QosWindowStyleV1WindowShape},
 		registry::Registry,
 		seat::Seat,
@@ -75,6 +76,10 @@ pub enum ClientEffect {
 	StartDrag,
 	DestroySelf,
 	NewExclusiveZone(Anchor, i32),
+	/// The desktop shell wants every window's details. Only the compositor as a whole can see them all.
+	GetWindowMetaData,
+	/// The desktop shell wants every window's contents.
+	GetWindowContents,
 }
 
 pub trait Command<T: SubSystem>
@@ -725,6 +730,8 @@ impl Client {
 					if let Some(SubsystemType::Surface(surface)) = self.objects.get_mut(&xdg_surface.surface_id) {
 						surface.role_id = Some(id);
 					}
+				} else if let SubsystemType::QosDesktopShellV1(_) = &obj {
+					compositor_event = Some(CompositorClientEvent::NewShellRegister(id));
 				}
 				self.objects.insert(id, obj);
 				if compositor_event.is_some() {
@@ -762,6 +769,13 @@ impl Client {
 					.borrow_mut()
 					.new_exclusive_zone(object_id, anchor, size);
 				self.reflow(reflows);
+			}
+			// The replies go to the shell object the request came in on.
+			Some(ClientEffect::GetWindowMetaData) => {
+				return Ok(Some(CompositorClientEvent::GetWindowMetaData(object_id)));
+			}
+			Some(ClientEffect::GetWindowContents) => {
+				return Ok(Some(CompositorClientEvent::GetWindowContents(object_id)));
 			}
 			None => {}
 		}
@@ -909,5 +923,7 @@ subsystem_type! {
 	ZwlrLayerShellV1(ZwlrLayerShellV1),
 	ZwlrLayerSurfaceV1(ZwlrLayerSurfaceV1),
 	QosWindowStyleV1Shell(QosWindowStyleV1Shell),
-	QosWindowStyleV1WindowShape(QosWindowStyleV1WindowShape)
+	QosWindowStyleV1WindowShape(QosWindowStyleV1WindowShape),
+	QosDesktopShellV1(QosDesktopShellV1),
+	QosDesktopShellV1Shortcut(QosDesktopShellV1Shortcut),
 }

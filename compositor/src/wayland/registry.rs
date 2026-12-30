@@ -6,6 +6,7 @@ use wayland::seat::{CapabilitiesEvent, NameEvent};
 use wayland::shm::FormatEvent;
 use wayland::types::{WaylandEncodedString, WaylandPayload};
 
+use crate::wayland::qos_desktop_shell_v1::QosDesktopShellV1;
 use crate::wayland::{
 	DisplayGeometry,
 	compositor::Compositor,
@@ -140,6 +141,10 @@ impl Command<Registry> for BindRequest {
 			QosWindowStyleV1Shell::NAME => Ok(Some(ClientEffect::Register(
 				self.new_id,
 				SubsystemType::QosWindowStyleV1Shell(QosWindowStyleV1Shell),
+			))),
+			QosDesktopShellV1::NAME => Ok(Some(ClientEffect::Register(
+				self.new_id,
+				SubsystemType::QosDesktopShellV1(QosDesktopShellV1),
 			))),
 			_ => Ok(None), // unrecognised interface, ignore for now
 		}
