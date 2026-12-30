@@ -82,11 +82,11 @@ impl Command<Registry> for BindRequest {
 		registry.validate_bind(&self)?;
 
 		match self.interface.as_ref() {
-			"wl_compositor" => Ok(Some(ClientEffect::Register(
+			Compositor::NAME => Ok(Some(ClientEffect::Register(
 				self.new_id,
 				SubsystemType::Compositor(Compositor),
 			))),
-			"wl_shm" => {
+			SharedMemory::NAME => {
 				FormatEvent { format: 0 }
 					.write_as_packet(self.new_id, connection)
 					.map_err(WaylandError::IOError)?;
@@ -98,11 +98,11 @@ impl Command<Registry> for BindRequest {
 					SubsystemType::SharedMemory(SharedMemory),
 				)))
 			}
-			"xdg_wm_base" => Ok(Some(ClientEffect::Register(
+			XdgWmBase::NAME => Ok(Some(ClientEffect::Register(
 				self.new_id,
 				SubsystemType::XdgWmBase(XdgWmBase),
 			))),
-			"wl_seat" => {
+			Seat::NAME => {
 				CapabilitiesEvent {
 					capabilities: (SeatCapabilities::KEYBOARD | SeatCapabilities::POINTER).bits(),
 				}
@@ -121,7 +121,7 @@ impl Command<Registry> for BindRequest {
 					SubsystemType::Seat(Seat { version: self.version }),
 				)))
 			}
-			"wl_output" => {
+			Output::NAME => {
 				registry
 					.display_geometry
 					.geometry_event()
@@ -133,11 +133,11 @@ impl Command<Registry> for BindRequest {
 				DoneEvent.write_as_packet(self.new_id, connection)?;
 				Ok(Some(ClientEffect::Register(self.new_id, SubsystemType::Output(Output))))
 			}
-			"zwlr_layer_shell_v1" => Ok(Some(ClientEffect::Register(
+			ZwlrLayerShellV1::NAME => Ok(Some(ClientEffect::Register(
 				self.new_id,
 				SubsystemType::ZwlrLayerShellV1(ZwlrLayerShellV1),
 			))),
-			"qos_window_style_v1" => Ok(Some(ClientEffect::Register(
+			QosWindowStyleV1Shell::NAME => Ok(Some(ClientEffect::Register(
 				self.new_id,
 				SubsystemType::QosWindowStyleV1Shell(QosWindowStyleV1Shell),
 			))),
