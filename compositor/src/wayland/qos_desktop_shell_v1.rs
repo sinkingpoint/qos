@@ -71,8 +71,8 @@ impl Command<QosDesktopShellV1> for GetWindowContentsRequest {
 }
 
 pub struct QosDesktopShellV1Shortcut {
-	keycode: u32,
-	modifiers: Modifiers,
+	pub keycode: u32,
+	pub modifiers: Modifiers,
 }
 
 impl SubSystem for QosDesktopShellV1Shortcut {

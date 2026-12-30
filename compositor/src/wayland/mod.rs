@@ -27,8 +27,8 @@ pub use types::WaylandPacket;
 use wayland::{
 	display::{ErrorEvent, WL_DISPLAY_OBJECT_ID},
 	qos_desktop_shell_v1::{
-		ERROR_ALREADY_BOUND, WINDOW_FLAG_ACTIVE, WindowContentDoneEvent, WindowContentsEvent, WindowMetaDataDoneEvent,
-		WindowMetaDataEvent,
+		ERROR_ALREADY_BOUND, PressedEvent, WINDOW_FLAG_ACTIVE, WindowContentDoneEvent, WindowContentsEvent,
+		WindowMetaDataDoneEvent, WindowMetaDataEvent,
 	},
 	types::{WaylandEncodedString, WaylandPayload, WithFd},
 };
@@ -157,6 +157,31 @@ impl WaylandCompositor {
 
 	pub fn handle_key_event(&mut self, event: KeyEvent) {
 		self.keyboard.handle_input(event);
+		let is_repeat = !matches!(event, KeyEvent::KeyPress(_) | KeyEvent::KeyRelease(_));
+		// Only a real press fires a shortcut. Holding the keys down shouldn't keep firing it.
+		if let Some(client_id) = self.bound_shell_client_id
+			&& let Some(client) = self.clients.get(&client_id)
+			&& !is_repeat
+		{
+			let raw_keycode = match event {
+				KeyEvent::KeyPress(p) | KeyEvent::KeyRelease(p) => u16::from(p),
+				_ => unreachable!(), // Can't get repeats because we checked for them above
+			};
+
+			for (id, obj) in client.objects.iter() {
+				if let SubsystemType::QosDesktopShellV1Shortcut(s) = obj
+					&& self.keyboard.depressed == s.modifiers
+					&& s.keycode == raw_keycode as u32
+				{
+					if let Err(e) = PressedEvent.write_as_packet(*id, &client.connection) {
+						// We failed to write :(
+						eprintln!("Wayland: failed to write Global Shortcut event: {}", e);
+					}
+					return;
+				}
+			}
+		}
+
 		if let Some((client_id, _)) = self.active_window
 			&& let Some(client) = self.clients.get_mut(&client_id)
 		{
