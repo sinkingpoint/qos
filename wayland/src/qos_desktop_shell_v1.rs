@@ -13,6 +13,9 @@ pub const ERROR_ALREADY_BOUND: u32 = 0;
 /// The window has keyboard focus.
 pub const WINDOW_FLAG_ACTIVE: u32 = 0x1;
 
+pub const SHORTCUT_TRIGGER_PRESS: u32 = 0x1;
+pub const SHORTCUT_TRIGGER_RELEASE: u32 = 0x2;
+
 #[derive(Debug, ByteStruct)]
 pub struct DestroyRequest;
 
@@ -26,6 +29,7 @@ pub struct RegisterShortcutRequest {
 	pub modifiers: u32,
 	/// The evdev keycode, as in wl_keyboard.key.
 	pub keycode: u32,
+	pub trigger: u32,
 }
 
 wayland_payload!(RegisterShortcutRequest, opcode = 1);
@@ -87,6 +91,12 @@ pub struct PressedEvent;
 
 wayland_payload!(PressedEvent, opcode = 0);
 
+#[derive(Debug, ByteStruct)]
+pub struct ReleasedEvent;
+
+wayland_payload!(ReleasedEvent, opcode = 1);
+
 crate::wayland_client_events!(DesktopShellShortcutEvent {
 	PressedEvent::OPCODE => Pressed(PressedEvent),
+	ReleasedEvent::OPCODE => Released(ReleasedEvent),
 });

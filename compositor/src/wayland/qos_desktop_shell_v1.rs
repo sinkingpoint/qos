@@ -1,7 +1,10 @@
 use std::{os::unix::net::UnixStream, sync::Arc};
 
+use bitflags::bitflags;
+
 use wayland::qos_desktop_shell_v1::{
 	DestroyRequest, GetWindowContentsRequest, GetWindowMetaDataRequest, RegisterShortcutRequest,
+	SHORTCUT_TRIGGER_PRESS, SHORTCUT_TRIGGER_RELEASE,
 };
 
 use crate::{
@@ -45,6 +48,7 @@ impl Command<QosDesktopShellV1> for RegisterShortcutRequest {
 			SubsystemType::QosDesktopShellV1Shortcut(QosDesktopShellV1Shortcut {
 				keycode: self.keycode,
 				modifiers: Modifiers::from_bits_truncate(self.modifiers),
+				triggers: ShortcutTriggers::from_bits_truncate(self.trigger),
 			}),
 		)))
 	}
@@ -73,6 +77,15 @@ impl Command<QosDesktopShellV1> for GetWindowContentsRequest {
 pub struct QosDesktopShellV1Shortcut {
 	pub keycode: u32,
 	pub modifiers: Modifiers,
+	pub triggers: ShortcutTriggers,
+}
+
+bitflags! {
+	#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+	pub struct ShortcutTriggers: u32 {
+		const PRESS = SHORTCUT_TRIGGER_PRESS;
+		const RELEASE = SHORTCUT_TRIGGER_RELEASE;
+	}
 }
 
 impl SubSystem for QosDesktopShellV1Shortcut {

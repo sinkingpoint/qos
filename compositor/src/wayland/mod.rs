@@ -27,8 +27,8 @@ pub use types::WaylandPacket;
 use wayland::{
 	display::{ErrorEvent, WL_DISPLAY_OBJECT_ID},
 	qos_desktop_shell_v1::{
-		ERROR_ALREADY_BOUND, PressedEvent, WINDOW_FLAG_ACTIVE, WindowContentDoneEvent, WindowContentsEvent,
-		WindowMetaDataDoneEvent, WindowMetaDataEvent,
+		ERROR_ALREADY_BOUND, PressedEvent, ReleasedEvent, WINDOW_FLAG_ACTIVE, WindowContentDoneEvent,
+		WindowContentsEvent, WindowMetaDataDoneEvent, WindowMetaDataEvent,
 	},
 	types::{WaylandEncodedString, WaylandPayload, WithFd},
 };
@@ -41,6 +41,7 @@ use crate::{
 	wayland::{
 		layout::Rectangle,
 		pointer::{ButtonCode, ButtonEvent, ButtonState},
+		qos_desktop_shell_v1::ShortcutTriggers,
 		types::{Client, SubsystemType},
 	},
 };
@@ -68,6 +69,7 @@ pub struct WaylandCompositor {
 	scene: Vec<SceneEntry>,
 	global_damage: Vec<Rectangle>,
 	window_ids: WindowIds,
+	armed_shortcut: Option<(u32, u32)>,
 }
 
 impl WaylandCompositor {
@@ -86,6 +88,7 @@ impl WaylandCompositor {
 			global_damage: Vec::new(),
 			bound_shell_client_id: None,
 			window_ids: WindowIds(0),
+			armed_shortcut: None,
 		}
 	}
 
@@ -155,31 +158,60 @@ impl WaylandCompositor {
 		}
 	}
 
+	fn handle_shortcut(&mut self, event: KeyEvent) -> bool {
+		let Some(client) = self.bound_shell_client_id.and_then(|id| self.clients.get(&id)) else {
+			self.armed_shortcut = None;
+			return false;
+		};
+
+		match event {
+			KeyEvent::KeyPress(code) => {
+				self.armed_shortcut = None;
+				let keycode = u16::from(code) as u32;
+				let matched = client.objects.iter().find_map(|(id, obj)| match obj {
+					SubsystemType::QosDesktopShellV1Shortcut(s)
+						if s.keycode == keycode && s.modifiers == self.keyboard.depressed =>
+					{
+						Some((*id, s.triggers))
+					}
+					_ => None,
+				});
+
+				let Some((shortcut_id, triggers)) = matched else {
+					return false;
+				};
+
+				if triggers.contains(ShortcutTriggers::RELEASE) {
+					self.armed_shortcut = Some((shortcut_id, keycode));
+				}
+
+				if triggers.contains(ShortcutTriggers::PRESS) {
+					send_shortcut_event(client, shortcut_id, &PressedEvent);
+					return true;
+				}
+
+				false
+			}
+			KeyEvent::KeyRelease(code) => {
+				let keycode = u16::from(code) as u32;
+				if let Some((shortcut_id, armed_keycode)) = self.armed_shortcut
+					&& armed_keycode == keycode
+				{
+					self.armed_shortcut = None;
+					if let Some(SubsystemType::QosDesktopShellV1Shortcut(_)) = client.objects.get(&shortcut_id) {
+						send_shortcut_event(client, shortcut_id, &ReleasedEvent);
+					}
+				}
+				false
+			}
+			KeyEvent::KeyRepeat(_) => false,
+		}
+	}
+
 	pub fn handle_key_event(&mut self, event: KeyEvent) {
 		self.keyboard.handle_input(event);
-		let is_repeat = !matches!(event, KeyEvent::KeyPress(_) | KeyEvent::KeyRelease(_));
-		// Only a real press fires a shortcut. Holding the keys down shouldn't keep firing it.
-		if let Some(client_id) = self.bound_shell_client_id
-			&& let Some(client) = self.clients.get(&client_id)
-			&& !is_repeat
-		{
-			let raw_keycode = match event {
-				KeyEvent::KeyPress(p) | KeyEvent::KeyRelease(p) => u16::from(p),
-				_ => unreachable!(), // Can't get repeats because we checked for them above
-			};
-
-			for (id, obj) in client.objects.iter() {
-				if let SubsystemType::QosDesktopShellV1Shortcut(s) = obj
-					&& self.keyboard.depressed == s.modifiers
-					&& s.keycode == raw_keycode as u32
-				{
-					if let Err(e) = PressedEvent.write_as_packet(*id, &client.connection) {
-						// We failed to write :(
-						eprintln!("Wayland: failed to write Global Shortcut event: {}", e);
-					}
-					return;
-				}
-			}
+		if self.handle_shortcut(event) {
+			return;
 		}
 
 		if let Some((client_id, _)) = self.active_window
@@ -260,6 +292,7 @@ impl WaylandCompositor {
 				}
 			}
 			CursorEvent::ButtonDown(button) => {
+				self.armed_shortcut = None;
 				if let Some((client_id, _)) = self.hovered_window
 					&& let Some(client) = self.clients.get_mut(&client_id)
 				{
@@ -507,6 +540,12 @@ impl WaylandCompositor {
 				message,
 			}) => disconnect_with_error(event.client_id, client, object_id, code, message),
 		}
+	}
+}
+
+fn send_shortcut_event(client: &Client, shortcut_id: u32, event: &impl WaylandPayload) {
+	if let Err(e) = event.write_as_packet(shortcut_id, &client.connection) {
+		eprintln!("Wayland: failed to write Global Shortcut event: {}", e);
 	}
 }
 
