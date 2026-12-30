@@ -2,6 +2,9 @@ use bytestruct_derive::ByteStruct;
 
 use crate::wayland_payload;
 
+/// xdg_surface's error code for a buffer attached and committed before the client acked the first configure.
+pub const ERROR_UNCONFIGURED_BUFFER: u32 = 3;
+
 #[derive(Debug, ByteStruct)]
 pub struct DestroyRequest;
 

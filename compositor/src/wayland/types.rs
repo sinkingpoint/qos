@@ -37,6 +37,7 @@ use crate::{
 use wayland::{
 	buffer::ReleaseEvent,
 	surface::CommitRequest,
+	xdg_surface::ERROR_UNCONFIGURED_BUFFER,
 	zwlr_layer_shell_v1::{Anchor, Layer},
 };
 use wayland::{
@@ -724,31 +725,6 @@ impl Client {
 					if let Some(SubsystemType::Surface(surface)) = self.objects.get_mut(&xdg_surface.surface_id) {
 						surface.role_id = Some(id);
 					}
-				} else if let SubsystemType::XdgTopLevel(x) = &obj
-					&& let Some(SubsystemType::XdgSurface(xdg_surface)) = self.objects.get(&x.xdg_surface)
-					&& let Some(SubsystemType::Surface(surface)) = self.objects.get(&xdg_surface.surface_id)
-					&& let Some(SubsystemType::Buffer(buffer)) = self
-						.objects
-						.get(&surface.attached_buffer.as_ref().map(|(id, _, _)| *id).unwrap_or(0))
-				{
-					let surface_id = xdg_surface.surface_id;
-					let reflows = self.layout_manager.borrow_mut().new_window(
-						id,
-						Rectangle {
-							x: 0,
-							y: 0,
-							width: buffer.width,
-							height: buffer.height,
-						},
-					);
-					self.reflow(reflows);
-
-					compositor_event = Some(CompositorClientEvent::NewWindow(
-						surface_id,
-						x.x,
-						x.y,
-						LayerRequest::Unset,
-					));
 				}
 				self.objects.insert(id, obj);
 				if compositor_event.is_some() {
@@ -834,6 +810,16 @@ impl Client {
 				});
 
 				let xdg_state = if let Some(SubsystemType::XdgSurface(xdg_surface)) = self.objects.get_mut(&role_id) {
+					// Windows are only mapped here, on commit, once they've been configured. A buffer before then is the
+					// client breaking xdg-shell.
+					if has_buffer && !xdg_surface.configured {
+						return Err(WaylandError::ProtocolError {
+							object_id: role_id,
+							code: ERROR_UNCONFIGURED_BUFFER,
+							message: "a buffer was committed before the first configure was acked".to_string(),
+						});
+					}
+
 					let now_mapped = xdg_surface.configured && has_buffer && top_level_id.is_some();
 					let was_mapped = xdg_surface.mapped;
 					xdg_surface.mapped = now_mapped;
