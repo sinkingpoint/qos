@@ -1,9 +1,12 @@
 use std::time::{Duration, Instant};
 
 use qui::{
-	Anchor, AppEvent, Color, Layer, LayerSurface, WaylandContext,
+	Anchor, AppEvent, Color, KeyboardInteractivity, Layer, LayerSurface, LayerSurfaceOptions, WaylandContext,
 	font::{Font, OpenTypeFont, SizedOpenTypeFont},
 };
+
+const SEARCH_BAR_WIDTH: i32 = 600;
+const SEARCH_BAR_HEIGHT: i32 = 48;
 
 fn main() -> std::io::Result<()> {
 	let font = OpenTypeFont::from_file("/usr/share/fonts/DejaVuSansMono.ttf").unwrap();
@@ -22,6 +25,27 @@ fn main() -> std::io::Result<()> {
 		0,
 		Layer::Bottom,
 		Anchor::Left | Anchor::Right | Anchor::Top | Anchor::Bottom,
+	)?;
+
+	// The launcher sits centred in the top half of the screen. Layer shell can only place a surface against edges,
+	// so anchor it to the top (which also centres it left to right) and push it down with a margin.
+	let (_, output_height) = context
+		.borrow()
+		.output_size()
+		.ok_or_else(|| std::io::Error::other("the compositor didn't say how big the output is"))?;
+	let search_bar_top = ((output_height / 2 - SEARCH_BAR_HEIGHT) / 2).max(0);
+	let search_bar = LayerSurface::new_with_options(
+		context.clone(),
+		SEARCH_BAR_WIDTH,
+		SEARCH_BAR_HEIGHT,
+		// Overlay, so it's above windows. Not Top: qui gives top layer surfaces an exclusive zone, for the bar.
+		Layer::Overlay,
+		Anchor::Top,
+		LayerSurfaceOptions {
+			margin: (search_bar_top, 0, 0, 0),
+			// It's for typing into, so it takes the keyboard while it's up.
+			keyboard_interactivity: KeyboardInteractivity::Full,
+		},
 	)?;
 
 	draw_bar(&mut bar, &font);
